@@ -4,7 +4,7 @@ import type { ActionDef, ActionName } from "../../src/types.ts";
 
 // The reference pack's values, inlined so these tests pin shell semantics rather than pack loading.
 const roles: Record<string, string[]> = {
-  test: ["bun test", "bun run test", "npm test", "npm run test", "pnpm test", "yarn test", "pytest", "go test", "cargo test"],
+  test: ["bun test", "bun run test", "npm test", "npm run test", "pnpm test", "yarn test", "pytest", "go test", "go test ./...", "cargo test"],
 };
 const actions: Record<ActionName, ActionDef> = {
   commit: {
@@ -29,6 +29,8 @@ const actions: Record<ActionName, ActionDef> = {
 };
 
 // The usual agent commit: a heredoc message inside a substitution, apostrophe and all.
+const roleOnly = (hit: ReturnType<typeof matchRole>) => (hit === null ? null : { role: hit.role, masked: hit.masked });
+
 const heredocCommit = (body: string) => `git commit -m "$(cat <<'EOF'\nfix: x\n\n${body}\nEOF\n)"`;
 
 test.each([
@@ -50,7 +52,7 @@ test.each([
   ['bash -c "bun test;"', { role: "test", masked: false }],
   ["bun test &", { role: "test", masked: true }],
   ["bun test <<EOF | tail\nx\nEOF", { role: "test", masked: true }],
-])("matchRole(%j)", (cmd, want) => expect(matchRole(cmd, roles)).toEqual(want));
+])("matchRole(%j)", (cmd, want) => expect(roleOnly(matchRole(cmd, roles))).toEqual(want));
 
 test.each([
   // Grouping, keywords, and transparent wrappers do not hide a test run
@@ -65,12 +67,25 @@ test.each([
   ["x=$(bun test)", { role: "test", masked: true }],
   // xargs and watch run the command on their own terms, so they stay opaque
   ["xargs bun test", null], ["watch bun test", null],
-])("matchRole unwraps(%j)", (cmd, want) => expect(matchRole(cmd, roles)).toEqual(want));
+])("matchRole unwraps(%j)", (cmd, want) => expect(roleOnly(matchRole(cmd, roles))).toEqual(want));
+
+// A frozen oracle trusts only the role's command as typed, since anything around the runner can change what runs.
+test.each([
+  ["bun test", true], ["  bun test\n", true],
+  // A listed command that extends an earlier one is exact in its own right
+  ["go test ./...", true],
+  // Arguments, filters, and redirections narrow or change the run
+  ["bun test ./kernel", false], ["bun test -t widget", false], ["bun test --bail", false], ["bun test > out.log", false], ["bun test 2>&1", false],
+  // Something before the runner: another directory's script, a filter in the environment, another binary
+  ["cd kernel && bun test", false], ["FOO=1 bun test", false], ["PYTEST_ADDOPTS='-k easy' pytest", false], ["/tmp/x/bun test", false], ["time bun test", false],
+  // Something after it, which could edit the oracle and put it back before the run is observed
+  ["bun test && git checkout tests", false],
+])("matchRole exact(%j)", (cmd, exact) => expect(matchRole(cmd, roles)?.exact).toBe(exact));
 
 test("matchRole checks roles in pack order, not leaf order", () => {
   const lintFirst = { lint: ["bun run lint"], ...roles };
-  expect(matchRole("bun test && bun run lint", lintFirst)).toEqual({ role: "lint", masked: false });
-  expect(matchRole("bun run lint && bun test", { ...roles, lint: ["bun run lint"] })).toEqual({ role: "test", masked: false });
+  expect(roleOnly(matchRole("bun test && bun run lint", lintFirst))).toEqual({ role: "lint", masked: false });
+  expect(roleOnly(matchRole("bun run lint && bun test", { ...roles, lint: ["bun run lint"] }))).toEqual({ role: "test", masked: false });
 });
 
 test.each<[string, ActionName | null]>([

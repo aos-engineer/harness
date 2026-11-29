@@ -46,8 +46,36 @@ function observeCommand(ctx: HookContext, tool: HookTool): HookDecision {
     exitCode: hit.masked ? null : exitCode,
     ...captureOutput(result?.output ?? ""),
   };
-  record(ctx, evidence);
-  return allow(hit.masked ? MASKED_TEXT : null);
+  const stamp = frozen(ctx, hit.exact);
+  record(ctx, { ...evidence, ...stamp });
+  return allow(hit.masked ? MASKED_TEXT : uncountedText(ctx, hit.role, stamp));
+}
+
+interface Stamp { exact?: boolean; oracle?: string }
+
+// Freshness cannot see an ignored file, or anything outside git, so a run made while the oracle differed from
+// the pin could look current once the edit is undone. The digest it ran against travels with the evidence.
+// An exact command counts only from the run's root: the host keeps the shell's directory from an earlier
+// `cd`, so another directory's test script could otherwise stand in for the root's.
+function frozen(ctx: HookContext, exact: boolean): Stamp {
+  if (ctx.state.oracle === undefined) return {};
+  const atRoot = ctx.input.cwd !== "" && rootRelative(ctx.state.root, ctx.input.cwd) === "";
+  const digest = ctx.tree().oracle?.().digest;
+  return digest === undefined ? { exact: exact && atRoot } : { exact: exact && atRoot, oracle: digest };
+}
+
+// Said when the run is observed, so the agent does not wait for a gate to learn its run was set aside.
+function uncountedText(ctx: HookContext, role: string, stamp: Stamp): string | null {
+  const pin = ctx.state.oracle;
+  if (pin === undefined) return null;
+  if (stamp.exact !== true) {
+    const listed = (ctx.state.pack.roles[role] ?? []).join(", ");
+    return `AOS: this "${role}" run does not count while the oracle is frozen. Run one of ${listed} exactly as written, with nothing before or after it, from ${ctx.state.root}.`;
+  }
+  if (stamp.oracle !== pin.digest) {
+    return `AOS: this "${role}" run does not count: the oracle differed from the one frozen when ${pin.stage} began. Put it back as it was frozen, then run the tests again.`;
+  }
+  return null;
 }
 
 function observeWrite(ctx: HookContext, tool: HookTool): HookDecision {
