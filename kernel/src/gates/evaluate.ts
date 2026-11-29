@@ -2,8 +2,9 @@
 // instruction the agent (or the human) can act on, because hooks hand this text straight to them.
 import { stageDef } from "../projection.ts";
 import { oracleDiff, oracleFreeze } from "../tree/oracle.ts";
-import type { Gap, GapKind, GateResult, GateVerdict, OraclePin, Requirement, RunState, StoredEvidence, TreeState } from "../types.ts";
+import type { Gap, GapKind, GateResult, GateVerdict, OraclePin, OracleSnapshot, Requirement, RunState, StoredEvidence, TreeState } from "../types.ts";
 import { PROVENANCE_RANK } from "../types.ts";
+import { TreeError } from "../util/errors.ts";
 
 const REVIEW_FEEDBACK_CHARS = 200;
 
@@ -74,7 +75,15 @@ function checkRequirement(state: RunState, req: Requirement, tree: TreeState, pi
     return gap("missing", last.kind === "command" && last.masked ? maskedText(last.role) : frozenRunText(state, req));
   }
   const decider = req.fresh ? latest(candidates.filter((ev) => ev.fingerprint === tree.fingerprint), evidenceSeq) : newest;
-  if (decider === null) return gap("stale", staleText(req, state.changes - newest.changes));
+  if (decider === null) {
+    // The agent's latest run is one the pin set aside. Calling the older one stale would send it back to the
+    // same command, so the reason the latest one does not count comes first.
+    const last = latest(matching, evidenceSeq)!;
+    if (evidenceSeq(last) !== evidenceSeq(newest)) {
+      return gap("missing", last.kind === "command" && last.masked ? maskedText(last.role) : frozenRunText(state, req));
+    }
+    return gap("stale", staleText(req, state.changes - newest.changes));
+  }
 
   if (decider.kind === "command") {
     const role = quoted(decider.role);
@@ -101,8 +110,12 @@ function checkApproval(state: RunState, stage: string, tree: TreeState): Gap | n
   }
   // A request made before the freeze names the oracle the human is shown. If it changed since, an approval
   // would let tests the human never saw be pinned.
-  if (request.oracle !== undefined && tree.oracle?.().digest !== request.oracle) {
-    return gap("missing", "agent", `The oracle changed after approval was requested, so the human has not seen it. Present the ${stage} again, then call aos_request_approval.`);
+  if (request.oracle !== undefined) {
+    const snapshot = readOracle(tree);
+    if (typeof snapshot === "string") return gap("failed", "agent", snapshot);
+    if (snapshot.digest !== request.oracle) {
+      return gap("missing", "agent", `The oracle changed after approval was requested, so the human has not seen it. Present the ${stage} again, then call aos_request_approval.`);
+    }
   }
   // Only a human decides. A decision logged by any other actor is treated as no decision at all, so
   // a forged grant cannot pass the gate and a forged denial cannot stand in for the human's answer.
@@ -118,8 +131,19 @@ function checkApproval(state: RunState, stage: string, tree: TreeState): Gap | n
   return null;
 }
 
-const ORACLE_UNREAD = "AOS could not read the oracle, so it cannot tell whether the tests changed. Run aos doctor.";
+const ORACLE_UNREAD = "AOS could not read the oracle, so it cannot tell whether the tests changed.";
 const LIST_MAX = 5;
+
+// A read that fails (a file AOS may not open, more files than the cap) is a gap the agent can act on rather
+// than an internal error, and a gate that cannot read the oracle never passes.
+function readOracle(tree: TreeState): OracleSnapshot | string {
+  try {
+    return tree.oracle?.() ?? ORACLE_UNREAD;
+  } catch (e) {
+    if (e instanceof TreeError) return `AOS could not read the oracle: ${trimPeriod(e.message)}.`;
+    throw e;
+  }
+}
 
 function oracleGaps(state: RunState, stage: string, tree: TreeState): Gap[] {
   const freeze = oracleFreeze(state);
@@ -128,8 +152,8 @@ function oracleGaps(state: RunState, stage: string, tree: TreeState): Gap[] {
   const index = state.stages.indexOf(stage);
   if (index === freeze.index - 1) {
     // The gate that leads into the freeze needs something to freeze.
-    const snapshot = tree.oracle?.();
-    if (snapshot === undefined) return [gap("failed", "oracle", ORACLE_UNREAD)];
+    const snapshot = readOracle(tree);
+    if (typeof snapshot === "string") return [gap("failed", "oracle", snapshot)];
     const gaps: Gap[] = [];
     if (snapshot.invalid.length > 0) {
       gaps.push(gap("missing", "oracle:manifest", `${freeze.manifest} has lines AOS cannot use: ${listed(snapshot.invalid)}. Fix them.`));
@@ -146,11 +170,16 @@ function oracleGaps(state: RunState, stage: string, tree: TreeState): Gap[] {
   if (pin === undefined) {
     return [gap("failed", "oracle", `The run reached ${freeze.stage} without pinning its oracle, so its tests cannot be trusted. Ask the human to cancel the run.`)];
   }
-  const snapshot = tree.oracle?.();
-  if (snapshot === undefined) return [gap("failed", "oracle", ORACLE_UNREAD)];
+  const snapshot = readOracle(tree);
+  if (typeof snapshot === "string") return [gap("failed", "oracle", snapshot)];
   const changed = oracleDiff(pin.files, snapshot.files);
   if (changed.length === 0) return [];
-  return [gap("failed", "oracle", `The frozen oracle changed since ${pin.stage} began: ${listed(changed)}. Revert those changes. If the oracle itself is wrong, stop and tell the human; only a new run can change it.`)];
+  // Test output written under a listed directory reads as an added file, and reverting it only lasts until
+  // the next run, so the gap names the way out.
+  const added = changed.some((line) => line.endsWith(" (added)"))
+    ? " If a test run generated an added file, have git ignore it; never add tests to a frozen directory."
+    : "";
+  return [gap("failed", "oracle", `The frozen oracle changed since ${pin.stage} began: ${listed(changed)}. Revert those changes.${added} If the oracle itself is wrong, stop and tell the human; only a new run can change it.`)];
 }
 
 function maskedText(role: string): string {
@@ -161,7 +190,7 @@ function maskedText(role: string): string {
 function frozenRunText(state: RunState, req: Requirement): string {
   const role = req.kind === "command" ? req.role : req.kind;
   const prefixes = req.kind === "command" ? (state.pack.roles[req.role] ?? []).join(", ") : "";
-  return `No ${quoted(role)} run since the oracle was frozen counts: only a full run against the frozen oracle does. Run one of: ${prefixes}, exactly as written with nothing added, and leave the oracle as it was frozen.`;
+  return `No ${quoted(role)} run since the oracle was frozen counts: only a full run against the frozen oracle does. Run one of: ${prefixes}, exactly as written with nothing before or after it, from the repository root, and leave the oracle as it was frozen.`;
 }
 
 function listed(items: string[]): string {

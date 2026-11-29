@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ABSENT, oracleCovers, oracleDiff, oracleSnapshot, parseManifest, readManifest } from "../../src/tree/oracle.ts";
 import { git, ORACLE_MANIFEST, ORACLE_TEST, tmpDir, tmpGitRepo, writeFile } from "../helpers.ts";
@@ -72,7 +72,22 @@ describe("oracleSnapshot in git", () => {
     writeFile(root, "package.json", JSON.stringify({ scripts: {} }));
     expect(snap(root, entry).files[entry]).toBe(ABSENT);
     writeFile(root, "package.json", "{ not json");
-    expect(snap(root, entry).files[entry]).toBe("invalid-json");
+    const unparsed = snap(root, entry).files[entry];
+    expect(unparsed).toStartWith("unparsed:sha256:");
+    writeFile(root, "package.json", "{ still not json");
+    expect(snap(root, entry).files[entry]).not.toBe(unparsed);
+  });
+
+  test("a package.json script pins the pre and post scripts npm and Bun run around it, present or absent", () => {
+    const root = tmpGitRepo();
+    const entry = "package.json#/scripts/test";
+    writeFile(root, "package.json", JSON.stringify({ scripts: { test: "bun test" } }));
+    const base = snap(root, entry);
+    expect(base.files["package.json#/scripts/pretest"]).toBe(ABSENT);
+    expect(base).toMatchObject({ invalid: [], present: 0 });
+    // Either could swap a frozen test out and back within one run of the script itself.
+    writeFile(root, "package.json", JSON.stringify({ scripts: { pretest: "cp pass.ts tests/acceptance/readme.test.ts", test: "bun test", posttest: "git checkout tests" } }));
+    expect(oracleDiff(base.files, snap(root, entry).files)).toEqual(["package.json#/scripts/posttest (added)", "package.json#/scripts/pretest (added)"]);
   });
 
   test("a pointer unescapes ~1 and ~0", () => {
@@ -170,10 +185,54 @@ describe("entries AOS cannot freeze", () => {
     ]);
   });
 
+  test("a symbolic link inside a listed directory is reported, since what it points to can change unseen", () => {
+    const root = tmpGitRepo();
+    writeFile(root, "src/helper.ts", "x");
+    symlinkSync("../../src/helper.ts", join(root, "tests/acceptance/helper.ts"));
+    expect(snap(root, "tests/acceptance\n").invalid).toEqual([
+      '"tests/acceptance/helper.ts" in "tests/acceptance": a symbolic link, which freezes only where it points; replace it with the file',
+    ]);
+  });
+
+  test("a submodule inside a listed directory is reported, since git lists it as one path", () => {
+    const root = tmpGitRepo();
+    mkdirSync(join(root, "tests/acceptance/corpus"));
+    git(root, "update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},tests/acceptance/corpus`);
+    expect(snap(root, "tests/acceptance\n").invalid).toEqual([
+      '"tests/acceptance/corpus" in "tests/acceptance": a git submodule, whose files AOS cannot freeze; list tests outside it',
+    ]);
+  });
+
+  test("a pointer into a file that is not strict JSON is reported, since no value can be read", () => {
+    const root = tmpGitRepo();
+    writeFile(root, "tsconfig.json", '{\n  // strict on purpose\n  "compilerOptions": { "strict": true },\n}\n');
+    expect(snap(root, "tsconfig.json#/compilerOptions\n").invalid).toEqual([
+      '"tsconfig.json#/compilerOptions": tsconfig.json is not strict JSON (comments or trailing commas), so the value cannot be read; list the whole file instead',
+    ]);
+  });
+
+  test("a pointer to a value that is not there is reported, since it would pin nothing", () => {
+    const root = tmpGitRepo();
+    writeFile(root, "package.json", JSON.stringify({ scripts: { test: "bun test" } }));
+    expect(snap(root, "package.json#/script/test\n").invalid).toEqual(['"package.json#/script/test": no value there; check the file name and the pointer']);
+  });
+
   test("only files count toward an oracle that exists, not pointer entries", () => {
     const root = tmpGitRepo();
     writeFile(root, "package.json", JSON.stringify({ scripts: { test: "bun test" } }));
     expect(snap(root, "package.json#/scripts/test\n").present).toBe(0);
     expect(snap(root, `package.json#/scripts/test\n${ORACLE_TEST}\n`).present).toBe(1);
+  });
+});
+
+describe("the file cap", () => {
+  test("ten thousand listed files are allowed, not counting the manifest, and one more is refused", () => {
+    const root = tmpDir();
+    writeFile(root, ORACLE_MANIFEST, "many\n");
+    mkdirSync(join(root, "many"));
+    for (let i = 0; i < 10_000; i++) writeFileSync(join(root, "many", `${i}.ts`), "");
+    expect(Object.keys(snap(root, "many\n", false).files)).toHaveLength(10_001);
+    writeFileSync(join(root, "many", "extra.ts"), "");
+    expect(() => snap(root, "many\n", false)).toThrow("names more than 10000 files");
   });
 });

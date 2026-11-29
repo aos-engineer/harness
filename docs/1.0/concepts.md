@@ -76,7 +76,7 @@ The reference pack's gates:
 | bounded/build | rule | every task done; an observed passing `test` run at the current tree; the oracle unchanged since build began |
 | bounded/verify | rule | an observed passing `test` run and an approved review, both at the current tree; the oracle unchanged since build began |
 
-The **oracle** is the set of files a run is judged by: the acceptance tests the human approves with the design, the config they run under, and the script the `test` role runs through. The repository lists it in `aos-oracle.txt`, and the bounded tier freezes it when build begins. From then on AOS refuses file-tool writes to it, every gate fails while it differs from what was pinned, and only a full test run made against the pinned oracle counts, so a gate cannot be passed by editing the tests instead of the code, or by running only the tests that pass. See [the oracle](packs.md#the-oracle) for the manifest format.
+The **oracle** is the set of files a run is judged by: the acceptance tests the human approves with the design, the config they run under, and the script the `test` role runs through. The repository lists it in `aos-oracle.txt`, and the bounded tier freezes it when build begins. From then on AOS refuses file-tool writes to it, every gate fails while it differs from what was pinned, and only a full test run made against the pinned oracle counts (the role's command as the pack lists it, typed alone, from the repository root), so a gate cannot be passed by editing the tests instead of the code, or by running only the tests that pass. See [the oracle](packs.md#the-oracle) for the manifest format.
 
 ## Evidence and provenance
 
@@ -217,7 +217,7 @@ Alongside the runs, `.aos/sessions/` holds the session bindings and `.aos/hook-e
 
 Every event carries a sequence number, a timestamp, an actor (`agent`, `hook`, `human`, or `kernel`, with an id such as `mcp:aos_stage_advance` or `claude-code:pre-tool`), a type, its data, and `prev`: the SHA-256 of the previous line. The chain detects an edit, deletion, or truncation that breaks it. It is not signed, so a process that rewrites the whole log consistently, recomputing every hash and the snapshot, is not detected; see [security](security.md).
 
-The event types are `run.started`, `stage.entered`, `run.completed`, `run.cancelled`, `task.added`, `task.completed`, `evidence.recorded`, `gate.evaluated`, `approval.requested`, `approval.granted`, `approval.denied`, `budget.charged`, `budget.warning`, `budget.exceeded`, `action.blocked`, `action.allowed`, `worktree.changed`, `session.bound`, and `log.repaired`.
+The event types are `run.started`, `stage.entered`, `run.completed`, `run.cancelled`, `task.added`, `task.completed`, `evidence.recorded`, `gate.evaluated`, `approval.requested`, `approval.granted`, `approval.denied`, `oracle.pinned`, `budget.charged`, `budget.warning`, `budget.exceeded`, `action.blocked`, `action.allowed`, `worktree.changed`, `session.bound`, and `log.repaired`.
 
 Run state is a pure fold over these events, so a gate verdict can always be re-derived from the log.
 

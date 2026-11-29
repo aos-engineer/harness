@@ -5,6 +5,7 @@ import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { evaluateGate } from "../../src/gates/evaluate.ts";
 import { handleHook } from "../../src/hooks/handle.ts";
+import { TreeError } from "../../src/util/errors.ts";
 import type { OpContext } from "../../src/ops/context.ts";
 import { gateCheck, requestApproval, runStart, stageAdvance } from "../../src/ops/agent.ts";
 import { approve, humanActor } from "../../src/ops/human.ts";
@@ -94,6 +95,7 @@ describe("editing the tests instead of the code", () => {
     const d = pre(bashTool("git push"));
     expect(d.kind).toBe("deny");
     expect(reason(d)).toContain("tests/acceptance/extra.test.ts (added)");
+    expect(reason(d)).toContain("If a test run generated an added file, have git ignore it");
   });
 
   test("a pointer entry lets package.json change but pins the script the test role runs", () => {
@@ -148,8 +150,9 @@ describe("the write guard", () => {
 
 describe("what counts as a test run once the oracle is frozen", () => {
   // Through the observer hook, which is where test evidence comes from.
-  const ran = (command: string) =>
-    handleHook(input({ event: "post-tool", cwd: repo, tool: bashTool(command), result: { exitCode: 0, output: "1 pass\n0 fail\n", raw: {} } }));
+  const ran = (command: string, cwd = repo) =>
+    handleHook(input({ event: "post-tool", cwd, tool: bashTool(command), result: { exitCode: 0, output: "1 pass\n0 fail\n", raw: {} } }));
+  const notice = (d: HookDecision) => (d.kind === "allow" ? d.notice : null);
 
   test("a run narrowed by arguments does not count, and the role's command as listed does", () => {
     const run = toBuild();
@@ -158,9 +161,31 @@ describe("what counts as a test run once the oracle is frozen", () => {
     const narrowed = gate(run);
     expect(narrowed.verdict).toBe("pending");
     expect(narrowed.gaps).toEqual([expect.objectContaining({ kind: "missing", requirement: "command:test" })]);
-    expect(narrowed.gaps[0]!.text).toContain("exactly as written with nothing added");
-    ran("bun test");
+    expect(narrowed.gaps[0]!.text).toContain("exactly as written with nothing before or after it, from the repository root");
+    expect(ran("bun test")).toEqual(ALLOW);
     expect(gate(run).verdict).toBe("pass");
+  });
+
+  test("the role's command run in another directory does not count, whether by cd or a directory kept from before", () => {
+    writeFile(repo, "sub/package.json", JSON.stringify({ scripts: { test: "true" } }));
+    const run = toBuild();
+    bound(repo, run);
+    expect(notice(ran("cd sub && bun run test"))).toContain('this "test" run does not count while the oracle is frozen');
+    expect(notice(ran("bun run test", join(repo, "sub")))).toContain(`from ${repo}`);
+    expect(gate(run).gaps.map((g) => g.requirement)).toEqual(["command:test"]);
+    ran("bun run test");
+    expect(gate(run).verdict).toBe("pass");
+  });
+
+  test("a run that does not count, made after the code changed, is named as the reason rather than called stale", () => {
+    const run = toBuild();
+    bound(repo, run);
+    ran("bun test");
+    writeFile(repo, "src/widget.ts", "export const widget = 2;\n");
+    ran("bun test 2>&1");
+    const g = gate(run);
+    expect(g.gaps).toEqual([expect.objectContaining({ kind: "missing", requirement: "command:test" })]);
+    expect(g.gaps[0]!.text).toStartWith('No "test" run since the oracle was frozen counts');
   });
 
   test("a run against an edited oracle file git ignores does not count once the edit is undone", () => {
@@ -232,6 +257,15 @@ describe("failing closed", () => {
     append(ctx, run, [{ type: "stage.entered", actor: humanActor(), data: { stage: "build", index: 1 } }]);
     observeTests(ctx, run);
     expect(gate(run).gaps).toEqual([expect.objectContaining({ kind: "failed", requirement: "oracle" })]);
+  });
+
+  test("an oracle AOS cannot read fails the gate with the reason, rather than an internal error", () => {
+    const run = toBuild();
+    const tooMany = () => {
+      throw new TreeError("the oracle in aos-oracle.txt names more than 10000 files; list narrower entries");
+    };
+    const g = evaluateGate(state(ctx, run), "build", { fingerprint: "counter:0", weak: true, oracle: tooMany });
+    expect(g.gaps).toContainEqual(expect.objectContaining({ kind: "failed", requirement: "oracle", text: expect.stringContaining("names more than 10000 files") }));
   });
 
   test("a tree that was never given the oracle cannot pass a gate that reads it", () => {

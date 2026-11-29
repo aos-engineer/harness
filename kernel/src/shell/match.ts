@@ -7,17 +7,20 @@ import { foldName } from "../util/fold.ts";
 import { type Leaf, walk } from "./leaves.ts";
 
 /**
- * The first role (in pack order) one of whose prefixes starts a leaf command, whether its exit status is
- * masked, and whether the leaf is the prefix exactly. Arguments can narrow what a test runner runs, so a
- * frozen oracle only trusts an exact run.
+ * The first role (in pack order) one of whose prefixes starts a leaf command, and whether its exit status is
+ * masked. `exact` is stricter: the whole command as typed is one of the role's commands. A frozen oracle
+ * trusts only that, because anything around the runner can change what runs. An argument or filter narrows
+ * it, `cd` or `env -C` runs another directory's script, an assignment such as PYTEST_ADDOPTS filters it, a
+ * path runs another binary, and a chained command can edit the oracle and put it back before the run ends.
  */
 export function matchRole(cmd: string, roles: Record<string, string[]>): { role: string; masked: boolean; exact: boolean } | null {
   const leaves = walk(cmd).leaves;
+  const typed = cmd.trim();
   for (const [role, prefixes] of Object.entries(roles)) {
     for (const prefix of prefixes) {
       for (const leaf of leaves) {
         if (leaf.command === prefix || leaf.command.startsWith(prefix + " ")) {
-          return { role, masked: leaf.masked, exact: leaf.command === prefix };
+          return { role, masked: leaf.masked, exact: prefixes.includes(typed) };
         }
       }
     }

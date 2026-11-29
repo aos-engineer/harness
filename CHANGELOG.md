@@ -4,12 +4,12 @@
 
 ### Breaking
 
-- The reference pack's bounded tier now freezes an oracle when build begins. A repository needs an `aos-oracle.txt` listing at least one existing acceptance test before a bounded run can leave design.
+- The reference pack's bounded tier now freezes an oracle when build begins. A repository needs an `aos-oracle.txt` listing at least one existing acceptance test before a bounded run can leave design. In build and verify, only a test command typed exactly as the pack lists it, from the repository root, counts; a full-suite command that needs an argument must be its own entry in the `test` role, and the reference pack adds `go test ./...`.
 
 ### Added
 
-- Packs can name an oracle manifest (`oracle.manifest`) and freeze it at a stage (`freeze_oracle_at`). An approval requested before the freeze records the oracle it shows; entering the freeze stage pins it; from then on file tools cannot write it and every gate fails while it differs from the pin. The stage before the freeze must have a human gate. Manifest entries are files, directories, or one JSON value (`package.json#/scripts/test`).
-- In a frozen stage, a command run counts only if it was its role's command exactly, with nothing added, and the oracle matched the pin when it ran. Observed command evidence in a pinned run records both (`exact`, `oracle`).
+- Packs can name an oracle manifest (`oracle.manifest`) and freeze it at a stage (`freeze_oracle_at`). An approval requested before the freeze records the oracle it shows; entering the freeze stage pins it; from then on file tools cannot write it and every gate fails while it differs from the pin. The stage before the freeze must have a human gate. Manifest entries are files, directories, or one JSON value (`package.json#/scripts/test`, which also pins `pretest` and `posttest`). Symbolic links, submodules, empty directories, and pointers that pin nothing are reported before the freeze.
+- In a frozen stage, a command run counts only if the whole command was one of its role's commands as listed, run from the repository root, and the oracle matched the pin when it ended. Observed command evidence in a pinned run records both (`exact`, `oracle`), and the observer says at once when a run will not count.
 - New event `oracle.pinned`, and `action.blocked` with action `oracle`.
 
 ## 1.0.0-next.0 (2026-10-19)

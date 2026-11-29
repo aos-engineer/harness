@@ -4,7 +4,7 @@
 // instead of the code. Reading the oracle lives here, apart from gate evaluation, so gates stay pure functions
 // of run state and the tree.
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { OracleSnapshot, RunState, TreeState } from "../types.ts";
 import { TreeError } from "../util/errors.ts";
 import { foldName } from "../util/fold.ts";
@@ -13,7 +13,13 @@ import { runGit } from "./git.ts";
 
 /** The hash recorded for an entry that does not exist, so creating it later reads as a change. */
 export const ABSENT = "absent";
-// Bounds the cost a gate evaluation pays inside a hook. A manifest that names more is naming the wrong thing.
+// What hashPath records for a link (by its target) and for a directory git lists as one path (a submodule),
+// and what hashPointer records for a file JSON.parse rejects (by its bytes).
+const LINK = "link:";
+const DIRECTORY = "directory";
+const UNPARSED = "unparsed:";
+// Bounds the cost a gate evaluation pays inside a hook, not counting the manifest itself. A manifest that
+// names more is naming the wrong thing.
 const MAX_FILES = 10_000;
 // Outside git there is no ignore list, so the walk skips what is never a test's source.
 const WALK_SKIP = new Set([".git", ".aos", "node_modules"]);
@@ -79,23 +85,37 @@ export function oracleSnapshot(root: string, o: { git: boolean; manifest: string
     const at = entry.indexOf("#");
     const kind = at >= 0 ? "pointer" : entryKind(join(root, entry));
     if (kind === "pointer") {
+      const file = entry.slice(0, at);
+      const hash = hashPointer(join(root, file), entry.slice(at + 1));
+      // Either would pin a constant, so the value could change without the oracle changing.
+      if (hash === ABSENT) invalid.push(`"${entry}": no value there; check the file name and the pointer`);
+      else if (hash.startsWith(UNPARSED)) invalid.push(`"${entry}": ${file} is not strict JSON (comments or trailing commas), so the value cannot be read; list the whole file instead`);
       pointers.add(entry);
-      files.set(entry, hashPointer(join(root, entry.slice(0, at)), entry.slice(at + 1)));
+      files.set(entry, hash);
+      for (const pointer of lifecycleScripts(file, entry.slice(at + 1))) {
+        pointers.add(`${file}#${pointer}`);
+        files.set(`${file}#${pointer}`, hashPointer(join(root, file), pointer));
+      }
     } else if (kind === "directory") {
       const listed = o.git ? gitFiles(root, entry) : walkFiles(root, entry);
       // git matches pathspecs case-sensitively even where the filesystem does not, so a directory entry spelled
       // in the wrong case lists nothing, and an entry whose files are all ignored freezes nothing either.
       if (listed.length === 0) invalid.push(`"${entry}": a directory with no files AOS can see; check its letter case, and that its files are not ignored`);
-      for (const rel of listed) files.set(rel, hashPath(join(root, rel)));
+      for (const rel of listed) {
+        if (!files.has(rel) && files.size - 1 >= MAX_FILES) throw tooMany(o.manifest);
+        const hash = hashPath(join(root, rel));
+        // A link freezes only where it points, and git lists a submodule as one path whose files it never reads.
+        if (hash.startsWith(LINK)) invalid.push(`"${rel}" in "${entry}": a symbolic link, which freezes only where it points; replace it with the file`);
+        else if (hash === DIRECTORY) invalid.push(`"${rel}" in "${entry}": a git submodule, whose files AOS cannot freeze; list tests outside it`);
+        files.set(rel, hash);
+      }
     } else {
       // The guard resolves links before it compares paths, and the hash records only the link, so a linked
       // entry would protect neither the link nor its target.
       if (kind === "link") invalid.push(`"${entry}": a symbolic link; list the path it points to instead`);
       files.set(entry, hashPath(join(root, entry)));
     }
-    if (files.size > MAX_FILES) {
-      throw new TreeError(`the oracle in ${o.manifest} names more than ${MAX_FILES} files; list narrower entries`);
-    }
+    if (files.size - 1 > MAX_FILES) throw tooMany(o.manifest);
   }
   const keys = [...files.keys()].sort();
   // A pointer pins how tests run, not what they check, so only files count toward an oracle that exists.
@@ -159,6 +179,20 @@ export function oracleDiff(pinned: Record<string, string>, current: Record<strin
   return lines.sort();
 }
 
+function tooMany(manifest: string): TreeError {
+  return new TreeError(`the oracle in ${manifest} names more than ${MAX_FILES} files; list narrower entries`);
+}
+
+/**
+ * npm, Yarn 1, and Bun run `pre<name>` and `post<name>` around `run <name>`, so either could rewrite the oracle
+ * and put it back inside one counted run. Pinning a package.json script pins both, present or absent.
+ */
+function lifecycleScripts(file: string, pointer: string): string[] {
+  const name = /^\/scripts\/([^/]+)$/.exec(pointer)?.[1];
+  if (name === undefined || basename(file) !== "package.json") return [];
+  return [`/scripts/pre${name}`, `/scripts/post${name}`];
+}
+
 function entryProblem(line: string): string | null {
   const at = line.indexOf("#");
   const path = at >= 0 ? line.slice(0, at) : line;
@@ -196,21 +230,27 @@ function hashPath(abs: string): string {
     throw new TreeError(`could not read ${abs} for the oracle`, { cause: e });
   }
   // A link is recorded by its target, never followed, so it cannot pull a file from outside the repository in.
-  if (stat.isSymbolicLink()) return "link:" + sha256Tag(readlinkSync(abs));
-  if (stat.isDirectory()) return "directory";
+  if (stat.isSymbolicLink()) return LINK + sha256Tag(readlinkSync(abs));
+  if (stat.isDirectory()) return DIRECTORY;
   if (!stat.isFile()) return "special";
   return sha256Tag(readFileSync(abs));
 }
 
 function hashPointer(abs: string, pointer: string): string {
-  let doc: unknown;
+  let text: string;
   try {
-    doc = JSON.parse(readFileSync(abs, "utf8"));
+    text = readFileSync(abs, "utf8");
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return ABSENT;
-    if (e instanceof SyntaxError) return "invalid-json";
     throw new TreeError(`could not read ${abs} for the oracle`, { cause: e });
+  }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch {
+    // Hashing the bytes keeps a change visible even though no value can be read.
+    return UNPARSED + sha256Tag(text);
   }
   let value = doc;
   for (const raw of pointer.split("/").slice(1)) {

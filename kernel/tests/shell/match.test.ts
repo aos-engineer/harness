@@ -4,7 +4,7 @@ import type { ActionDef, ActionName } from "../../src/types.ts";
 
 // The reference pack's values, inlined so these tests pin shell semantics rather than pack loading.
 const roles: Record<string, string[]> = {
-  test: ["bun test", "bun run test", "npm test", "npm run test", "pnpm test", "yarn test", "pytest", "go test", "cargo test"],
+  test: ["bun test", "bun run test", "npm test", "npm run test", "pnpm test", "yarn test", "pytest", "go test", "go test ./...", "cargo test"],
 };
 const actions: Record<ActionName, ActionDef> = {
   commit: {
@@ -69,12 +69,17 @@ test.each([
   ["xargs bun test", null], ["watch bun test", null],
 ])("matchRole unwraps(%j)", (cmd, want) => expect(roleOnly(matchRole(cmd, roles))).toEqual(want));
 
-// A frozen oracle trusts only a run of the role's command with nothing added, since arguments narrow what runs.
+// A frozen oracle trusts only the role's command as typed, since anything around the runner can change what runs.
 test.each([
-  ["bun test", true], ["cd kernel && bun test", true], ["time bun test", true], ["FOO=1 bun test", true],
-  ["bun test ./kernel", false], ["bun test -t widget", false], ["bun test --bail", false],
-  // A redirection is part of the command as matched, so it counts as something added
-  ["bun test > out.log", false], ["bun test 2>&1", false],
+  ["bun test", true], ["  bun test\n", true],
+  // A listed command that extends an earlier one is exact in its own right
+  ["go test ./...", true],
+  // Arguments, filters, and redirections narrow or change the run
+  ["bun test ./kernel", false], ["bun test -t widget", false], ["bun test --bail", false], ["bun test > out.log", false], ["bun test 2>&1", false],
+  // Something before the runner: another directory's script, a filter in the environment, another binary
+  ["cd kernel && bun test", false], ["FOO=1 bun test", false], ["PYTEST_ADDOPTS='-k easy' pytest", false], ["/tmp/x/bun test", false], ["time bun test", false],
+  // Something after it, which could edit the oracle and put it back before the run is observed
+  ["bun test && git checkout tests", false],
 ])("matchRole exact(%j)", (cmd, exact) => expect(matchRole(cmd, roles)?.exact).toBe(exact));
 
 test("matchRole checks roles in pack order, not leaf order", () => {

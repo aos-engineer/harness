@@ -136,7 +136,7 @@ export function stageAdvance(ctx: OpContext, p: { runId: string }): StageAdvance
     const freeze = oracleFreeze(state);
     if (freeze !== null && freeze.index === index) {
       const snapshot = tree.oracle?.();
-      if (snapshot === undefined) throw new OpError("refused", "AOS could not read the oracle to pin it. Run aos doctor.");
+      if (snapshot === undefined) throw new OpError("refused", "AOS could not read the oracle to pin it.");
       const { entries, files, digest, weak } = snapshot;
       drafts.push({ type: "oracle.pinned", actor, data: { stage: next, manifest: freeze.manifest, entries, files, digest, weak } });
     }
