@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs the pqc-readiness scanner vendored in this plugin. Claude Code puts a plugin's bin/ on the Bash tool's
+# PATH, so an agent types `pqc-scan --gate`, the command the reference pack's crypto role lists. Arguments
+# and the exit status pass through unchanged: 0 the gate passes, 2 a change adds a fix-now finding, 1 a setup
+# error. A missing python3 is a setup error, said plainly instead of as a shell's "not found".
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "pqc-scan: python3 is not on PATH. Install Python 3.9 or newer, then run pqc-scan again." >&2
+  exit 1
+fi
+exec python3 "$root/skills/pqc-readiness/scripts/pqc-scan" "$@"
