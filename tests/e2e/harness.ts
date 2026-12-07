@@ -19,6 +19,7 @@ const BIN = join(import.meta.dirname, "../../hosts/claude-code/bin/aos-hook.ts")
 const LAUNCHER = join(import.meta.dirname, "../../hosts/claude-code/bin/aos.sh");
 const VIA_BUNDLE = process.env.AOS_E2E_HOOK === "bundle";
 const PACK = join(import.meta.dirname, "../../packs/feature-delivery");
+const PLUGIN_BIN = join(import.meta.dirname, "../../hosts/claude-code/bin");
 const HOST = "claude-code";
 // The name Claude Code gives a tool from the plugin's "aos" server; hooks.json matches on it.
 const MCP_PREFIX = "mcp__plugin_aos_aos__";
@@ -112,8 +113,9 @@ function childEnv(repo: string): NodeJS.ProcessEnv {
   env.CLAUDE_PROJECT_DIR = repo;
   env.GIT_CONFIG_GLOBAL = "/dev/null";
   env.GIT_CONFIG_NOSYSTEM = "1";
-  // The scratch repo's own `bun test` must find the same bun that runs this suite.
-  env.PATH = `${dirname(process.execPath)}:${process.env.PATH ?? ""}`;
+  // The scratch repo's own `bun test` must find the same bun that runs this suite, and pqc-scan comes from the
+  // plugin's bin/, which Claude Code puts on the Bash tool's PATH.
+  env.PATH = `${dirname(process.execPath)}:${PLUGIN_BIN}:${process.env.PATH ?? ""}`;
   return env;
 }
 

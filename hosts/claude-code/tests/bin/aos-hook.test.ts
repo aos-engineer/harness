@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { at, bound, startRun, state } from "../../../../kernel/tests/hooks/helpers.ts";
+import { at, bound, review, startRun, state, testRun } from "../../../../kernel/tests/hooks/helpers.ts";
 import { tmpDir, tmpGitRepo } from "../../../../kernel/tests/helpers.ts";
 import { payload, runStartPayload } from "./support.ts";
 
@@ -115,6 +115,74 @@ describe("bound sessions", () => {
     const out = json(runHook("session-start", JSON.stringify(payload("session-start-compact", repo))).stdout).hookSpecificOutput;
     expect(out.hookEventName).toBe("SessionStart");
     expect(out.additionalContext).toContain(`Run id: ${run}`);
+  });
+});
+
+// What Claude Code sends after the agent runs the scanner, built from payloads captured from a real session.
+describe("the pqc-scan gate holds push at verify", () => {
+  // A passing test run and an approved review are in place, so only the crypto requirement is open.
+  function atVerify(): string {
+    const run = bindRun();
+    const loc = { root: repo, run };
+    at(loc, "verify");
+    testRun(loc, 0);
+    review(loc);
+    return run;
+  }
+  const push = () => runHook("pre-tool-use", JSON.stringify(payload("captured/pre-tool-use-bash-true", repo, { command: "git push origin main" })));
+  const denied = (r: { stdout: string }) => json(r.stdout).hookSpecificOutput.permissionDecisionReason as string;
+  function scan(command: string, exitCode: number, lastLine: string): { stdout: string; code: number | null } {
+    if (exitCode === 0) {
+      const response = { stdout: `${lastLine}\n`, stderr: "", interrupted: false, isImage: false, noOutputExpected: false };
+      return runHook("post-tool-use", JSON.stringify(payload("captured/post-tool-use-bash-true", repo, { command, top: { tool_response: response } })));
+    }
+    const error = `Exit code ${exitCode}\nPQC-f1317b8e app/client.py:5 certificate or host key verification disabled fix-now\n${lastLine}`;
+    return runHook("post-tool-use-failure", JSON.stringify(payload("captured/post-tool-use-failure-bash-exit3", repo, { command, top: { error } })));
+  }
+  const PASS = "pqc-scan gate: PASS (0 new P1 findings since main 1a2b3c4)";
+  const FAIL = "pqc-scan gate: FAIL (1 new P1 finding since main 1a2b3c4)";
+
+  test("push names the scan it is waiting for", () => {
+    atVerify();
+    expect(denied(push())).toContain("pqc-scan --gate");
+  });
+
+  test("a passing scan from the repository root is recorded as observed and unlocks push", () => {
+    const run = atVerify();
+    expect(scan("pqc-scan --gate", 0, PASS)).toEqual({ stdout: "", code: 0 });
+    expect(state({ root: repo, run }).evidence.at(-1)).toMatchObject({
+      kind: "command", role: "crypto", command: "pqc-scan --gate", exitCode: 0, masked: false, exact: true, provenance: "observed",
+    });
+    expect(push()).toEqual({ stdout: "", code: 0 });
+  });
+
+  test("a scan that finds new fix-now cryptography keeps push blocked", () => {
+    const run = atVerify();
+    expect(scan("pqc-scan --gate", 2, FAIL)).toEqual({ stdout: "", code: 0 });
+    expect(state({ root: repo, run }).evidence.at(-1)).toMatchObject({ role: "crypto", exitCode: 2 });
+    expect(denied(push())).toContain('"crypto" run exited 2');
+  });
+
+  test("a piped scan is masked and does not unlock push", () => {
+    atVerify();
+    expect(json(scan("pqc-scan --gate | tail -1", 0, PASS).stdout).hookSpecificOutput.additionalContext).toContain("hidden by a pipe");
+    expect(denied(push())).toContain("hidden by a pipe");
+  });
+
+  test("pqc-scan --help records nothing and does not unlock push", () => {
+    const run = atVerify();
+    const before = state({ root: repo, run }).evidence.length;
+    scan("pqc-scan --help", 0, "usage: pqc-scan [-h]");
+    expect(state({ root: repo, run }).evidence.length).toBe(before);
+    expect(denied(push())).toContain("pqc-scan --gate");
+  });
+
+  test("a scan run by its full path is recorded but does not count while the oracle is frozen", () => {
+    const run = atVerify();
+    const r = scan(`${repo}/bin/pqc-scan --gate`, 0, PASS);
+    expect(json(r.stdout).hookSpecificOutput.additionalContext).toContain("does not count while the oracle is frozen");
+    expect(state({ root: repo, run }).evidence.at(-1)).toMatchObject({ role: "crypto", exitCode: 0, exact: false });
+    expect(denied(push())).toContain("pqc-scan --gate");
   });
 });
 
