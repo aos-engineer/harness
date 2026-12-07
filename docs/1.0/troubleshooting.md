@@ -46,7 +46,7 @@ Every refusal starts with `AOS:` and says what to do. The agent sees these; so d
 
 | Message | Meaning and fix |
 |---|---|
-| `AOS: push blocked: verify gate pending.` followed by gaps | The verify gate does not pass at the current tree. Close each gap: reach the verify stage, run the tests on their own, record an approved review. The same form appears for `pr_create`. |
+| `AOS: push blocked: verify gate pending.` followed by gaps | The verify gate does not pass at the current tree. Close each gap: reach the verify stage, run the tests and `pqc-scan --gate` on their own, record an approved review. The same form appears for `pr_create`. |
 | `AOS: stage "design" allows writes only under docs/specs/. Pass its gate with aos_stage_advance first.` | The file is outside the stage's write scope. Wait for the next stage, or write the design under `docs/specs/`. |
 | `AOS: stage "frame" allows no file writes. Get its approval first (aos_request_approval).` | Spike frame writes nothing; the probe stage opens writes after approval. |
 | `AOS: .aos/ is kernel-owned. Read run state with the aos_status tool.` | The command or path names `.aos/`, in any letter case, or uses a glob or brace list that would expand to it (`.a*`, `.*`, `.{aos,git}`). The agent reads run state through `aos_status`; you can use `aos status`. |
@@ -74,6 +74,19 @@ AOS will not write through a symlink at `.aos` or anywhere under it, because a l
 | `AOS: this test run produced no exit code (it was backgrounded, interrupted, or timed out), so it does not count. Run the test command in the foreground on its own.` | Run it in the foreground and let it finish. |
 | Gap: `No observed "test" run at the current tree. Run one of: ...` | The command must start with one of the listed prefixes. A test command the pack does not list, such as `npx vitest`, plays no role; add it to the pack's `test` role. |
 | Gap: `The last observed "test" run predates the current tree (...). Re-run it.` | Something changed since the last run. Run the tests again. |
+
+## The pqc-scan gate fails
+
+The reference pack's verify gate needs `pqc-scan --gate` to exit 0 at the current tree. Its last line is the verdict, such as `pqc-scan gate: FAIL (1 new P1 finding since origin/main 9c2e41a)`, and each line before it names one new finding as `<id> <path>:<line> <algorithm> <status>`.
+
+| Symptom | Meaning and fix |
+|---|---|
+| Gap: `The last observed "crypto" run exited 2. Fix the failures and re-run it.` | The change adds fix-now (P1) cryptography. Fix each listed finding; the `aos:pqc-readiness` skill explains it and the safe replacement. If you decide to accept the risk, record that yourself in `pqc/triage.json` (the [pqc-readiness README](https://github.com/aos-engineer/pqc-readiness) has the format). The verify instructions tell the agent never to edit that file to get past the gate. |
+| `pqc-scan: python3 is not on PATH. Install Python 3.9 or newer, then run pqc-scan again.` (exit 1) | Install Python 3.9 or newer. `aos doctor` checks it. |
+| `pqc-scan: command not found` | The plugin's `bin/` is not on the Bash tool's `PATH`. Update the plugin and start a new session. Outside the Claude Code plugin, put the scanner on `PATH` yourself. |
+| The last line says `against an empty baseline: ...` | The scanner found nothing to compare with, so every finding counts as new, including debt the repository already had. A shallow clone gives `HEAD and origin/main share no history in this clone (fetch with depth 0)`: run `git fetch --unshallow`. `no base branch` means none of `origin/HEAD`, `origin/main`, `origin/master`, `main`, or `master` exists: fetch the remote. `no commits yet` and `not a git repository` are what they say. |
+| Committed changes are not reported | The gate compares with the merge base of `HEAD` and the first base branch that exists. On `main` with no remote-tracking branch, that base is `HEAD` itself, so only uncommitted changes count. Fetch the remote so `origin/main` exists. |
+| A scan ran but the gap still asks for one | A piped run (`pqc-scan --gate \| tail -1`) is masked. Once the oracle is frozen, `/path/to/pqc-scan --gate` and `cd app && pqc-scan --gate` are recorded but do not count. Run `pqc-scan --gate` alone from the repository root. |
 
 ## The agent will not stop, or stops too soon
 

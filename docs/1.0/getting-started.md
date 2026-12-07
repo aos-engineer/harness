@@ -10,7 +10,8 @@ AOS has two halves. The **plugin** lives inside Claude Code: hooks that check an
 |---|---|
 | Claude Code 2.1.295 or later | The Bash guard is registered with `onFailure: "block"`, which needs 2.1.295, so a crashed hook process blocks the command instead of letting it run. `aos doctor` warns on older versions. |
 | [Bun](https://bun.sh) 1.3.11 or later, on `PATH` | The plugin's hooks and MCP server run under Bun, and the `aos` CLI is a Bun script even when npm installs it. |
-| git | Freshness is measured against the git working tree. Outside git, AOS falls back to a weaker edit counter and `aos doctor` warns. |
+| git | Freshness is measured against the git working tree. Outside git, AOS falls back to a weaker edit counter and `aos doctor` warns. The verify gate's `pqc-scan` also uses git to tell what a change added. |
+| Python 3.9 or later, as `python3` on `PATH` | The reference pack's verify gate runs `pqc-scan --gate`, a Python script the plugin ships. Without it a bounded run cannot pass verify, so push stays blocked. `aos doctor` warns when it is missing or older. |
 | The [superpowers](https://github.com/obra/superpowers) plugin (recommended) | The reference pack's stages name its skills. Without it, `aos doctor` warns and the agent follows each stage's written instructions instead. |
 
 If Bun is missing, the plugin steps aside rather than breaking your session: hooks let every tool call through, and each new session tells the agent that AOS is off and why. See [troubleshooting](troubleshooting.md#bun-is-not-on-path).
@@ -173,11 +174,13 @@ AOS: push blocked: verify gate pending.
 
 ### 5. Verify
 
-Claude advances to verify, gets a code review of the whole change (for example from a reviewer subagent), and records it with `aos_evidence_record`, kind `review`. The verify gate needs a passing test run and an approved review, both at the current tree. When it passes, `aos_stage_advance` completes the run.
+Claude advances to verify, runs `pqc-scan --gate`, gets a code review of the whole change (for example from a reviewer subagent), and records it with `aos_evidence_record`, kind `review`. The verify gate needs a passing test run, a passing scan, and an approved review, all at the current tree. When it passes, `aos_stage_advance` completes the run.
+
+The scan fails only when the change adds fix-now cryptography, such as turned-off certificate verification or a broken algorithm; what the repository already had does not count. On a failure Claude fixes the finding or asks you. Accepting the risk instead is your call: see [troubleshooting](troubleshooting.md#the-pqc-scan-gate-fails).
 
 ### 6. Push
 
-With the verify gate passing at the current tree, `git push` and `gh pr create` go through. Any later edit makes the evidence stale and blocks them again until the tests and the review are redone. Deploy commands are never allowed inside a run.
+With the verify gate passing at the current tree, `git push` and `gh pr create` go through. Any later edit makes the evidence stale and blocks them again until the tests, the scan, and the review are redone. Deploy commands are never allowed inside a run.
 
 Check the result from your terminal:
 
