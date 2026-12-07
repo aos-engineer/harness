@@ -91,6 +91,8 @@ SKIP_DIRS = {
     ".pytest_cache", "site-packages", "DerivedData", ".dart_tool", "graphify-out",
 }
 VENDORED = {"node_modules", "vendor", "third_party", "third-party", "bower_components", "Pods"}
+SKILL_NAME = re.compile(r"^name:\s*[\"']?pqc-readiness[\"']?\s*$")
+COPIES_NOTE = "copies of the pqc-readiness skill not scanned: %s"
 LOCKFILES = {
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "Cargo.lock",
     "go.sum", "poetry.lock", "uv.lock", "composer.lock", "Gemfile.lock", "Pipfile.lock",
@@ -1871,7 +1873,8 @@ def practice_areas(findings, components, state, files):
         "inventory": {
             "findings_product": len(live), "surfaces": len({f["surface"] for f in live}), "components": len(components),
             "unknown": len(ids(lambda f: f["status"] == UNKNOWN)),
-            "not_opened_or_skipped": len(state["not_opened"]) + len(state["too_large"]) + len(state["vendored_dirs"]),
+            "not_opened_or_skipped": len(state["not_opened"]) + len(state["too_large"]) + len(state["vendored_dirs"])
+                                     + len(state["skill_copies"]),
         },
         "vaults_and_libraries": {
             "keys_in_repo": ids(lambda f: f.get("practice") == "custody"),
@@ -1913,6 +1916,28 @@ def context_of(rel):
     if parts & EXAMPLE_PARTS or re.search(r"(?i)\.(example|sample|template|dist)$|^example[._-]", name):
         return "example"
     return "product"
+
+
+def skill_copies(root, files):
+    """Directories below root that hold a copy of this skill: a SKILL.md whose frontmatter names
+    pqc-readiness, beside scripts/crypto_inventory.py. Its detection tables, fixtures, and evals name
+    every weak algorithm on purpose, so a vendored or installed copy would fail its own gate. A scan
+    rooted at the skill itself asked for it, so the root is never a copy."""
+    fileset = set(files)
+    copies = []
+    for f in files:
+        d = os.path.dirname(f)
+        if not d or os.path.basename(f) != "SKILL.md" or d + "/scripts/crypto_inventory.py" not in fileset:
+            continue
+        try:
+            with open(root / f, encoding="utf-8", errors="replace") as fh:
+                head = fh.read(8192).splitlines()
+        except OSError:
+            continue
+        if head[:1] == ["---"] and "---" in head[1:]:
+            if any(SKILL_NAME.match(line) for line in head[1:head.index("---", 1)]):
+                copies.append(d)
+    return sorted(copies)
 
 
 def list_files(root, subpaths, skipped):
@@ -1960,6 +1985,7 @@ def list_files(root, subpaths, skipped):
             return name in OWN_FILES or (name.endswith(".json") and "inventory" in name)
         return any(o and (d == o or d.startswith(o + "/")) for o in own)
 
+    copies = skill_copies(root, files)
     res = []
     for f in sorted(set(files)):
         if is_own(f):
@@ -1971,6 +1997,10 @@ def list_files(root, subpaths, skipped):
                 skipped["vendored_dirs"].add(str(Path(*parts[:parts.index(hit[0]) + 1])))
             continue
         if subpaths and not any(f == s or f.startswith(s.rstrip("/") + "/") for s in subpaths):
+            continue
+        copy = next((c for c in copies if f.startswith(c + "/")), None)
+        if copy:
+            skipped["skill_copies"].add(copy)
             continue
         res.append(f)
     return res
@@ -2643,6 +2673,8 @@ def md_summary(inv, limit=20):
         notes.append("%d env file(s) listed, not opened" % len(ns["not_opened"]))
     if ns["vendored_dirs"]:
         notes.append("vendored code not scanned: %s" % ", ".join(ns["vendored_dirs"][:6]))
+    if ns["skill_copies"]:
+        notes.append(COPIES_NOTE % ", ".join(ns["skill_copies"]))
     if ns["too_large"]:
         notes.append("%d file(s) over 1 MB skipped" % len(ns["too_large"]))
     if ns["docs_skipped"]:
@@ -2675,7 +2707,7 @@ LEVEL_WORDS = {"P1": "P1", "P2": "P1 or P2", "P3": "P1 to P3"}
 
 def new_state(root):
     return {"files_scanned": 0, "not_opened": [], "too_large": [], "docs_skipped": 0,
-            "vendored_dirs": set(), "own_output_dirs": set(), "cert_bundles_truncated": set(), "rule_errors": Counter(), "by_file": {},
+            "vendored_dirs": set(), "own_output_dirs": set(), "skill_copies": set(), "cert_bundles_truncated": set(), "rule_errors": Counter(), "by_file": {},
             "triage_orphans": [], "custody_refs": {}, "key_file_refs": {}, "secrets": [],
             "owners": parse_codeowners(root)}
 
@@ -2777,12 +2809,14 @@ def since_md(since, findings):
     return "\n".join(L)
 
 
-def gate_report(block, triage_errors, leak_msg, fail_on, since):
+def gate_report(block, triage_errors, leak_msg, fail_on, since, copies):
     # Only ids, paths, algorithm names, and statuses: nothing here can carry a secret value.
     L = ["%s %s:%s %s %s" % (f["id"], f["path"], f["line"], f["algorithm"], f["status"]) for f in block]
     L += ["triage error: " + e for e in triage_errors]
     if leak_msg:
         L.append(leak_msg)
+    if copies:
+        L.append(COPIES_NOTE % ", ".join(copies))
     n = len(block)
     L.append("pqc-scan gate: %s (%d new %s finding%s %s)" % (
         "FAIL" if n else "PASS", n, LEVEL_WORDS[fail_on], "" if n == 1 else "s", since_label(since)))
@@ -2862,7 +2896,7 @@ def main(argv=None):
         "summary": None, "findings": findings, "components": comps,
         "not_scanned": {"not_opened": sorted(state["not_opened"]), "too_large": sorted(state["too_large"]),
                         "docs_skipped": state["docs_skipped"], "vendored_dirs": sorted(state["vendored_dirs"]),
-                        "own_output_dirs": sorted(state["own_output_dirs"]),
+                        "own_output_dirs": sorted(state["own_output_dirs"]), "skill_copies": sorted(state["skill_copies"]),
                         "cert_bundles_truncated": sorted(state["cert_bundles_truncated"]),
                         "rule_errors": dict(state["rule_errors"])},
         "triage": {"file": str(triage_path) if triage_path else "", "errors": triage_errors,
@@ -2925,7 +2959,7 @@ def main(argv=None):
         ) if leaks else ""
     block = blocking(findings, a.fail_on, set(since["new"]) if since else None) if a.fail_on else []
     if a.gate:
-        print(gate_report(block, triage_errors, leak_msg, a.fail_on, since))
+        print(gate_report(block, triage_errors, leak_msg, a.fail_on, since, inv["not_scanned"]["skill_copies"]))
     elif leak_msg:
         print("\n" + leak_msg)
     if leaks:

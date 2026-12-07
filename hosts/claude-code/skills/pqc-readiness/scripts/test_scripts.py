@@ -480,6 +480,57 @@ def gate():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# A repository that vendors or installs this skill carries its detection tables, fixtures, and evals, which
+# name every weak algorithm on purpose. The scan reports such a copy as skipped instead of as the repo's
+# cryptography, and only a real copy: the same folder name with another skill in it is scanned like any code.
+DECOY_SKILL = "---\nname: crypto-helper\ndescription: Another skill in a folder with this one's name.\n---\n\n# Crypto helper\n"
+
+
+def skill_copy():
+    tmp = Path(tempfile.mkdtemp(prefix="pqc-copy-"))
+    try:
+        repo = tmp / "repo"
+        (repo / "app").mkdir(parents=True)
+        (repo / "app" / "client.py").write_text(CLIENT)
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "base")
+        base = git(repo, "rev-parse", "HEAD")[:7]
+        git(repo, "switch", "-q", "-c", "feature")
+        copy = ".claude/skills/pqc-readiness"
+        shutil.copytree(HERE.parent, repo / copy, ignore=shutil.ignore_patterns("__pycache__"))
+        note = "copies of the pqc-readiness skill not scanned: " + copy
+        passed = "pqc-scan gate: PASS (0 new P1 findings since main %s)" % base
+
+        run = pqc_scan(repo, "--gate")
+        check("skill copy: an untracked copy of this skill passes the gate and is named",
+              run.returncode == 0 and note in run.stdout.splitlines() and last_line(run) == passed, run.stdout + run.stderr)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "install the skill")
+        run = pqc_scan(repo, "--gate")
+        check("skill copy: a committed copy of this skill passes the gate and is named",
+              run.returncode == 0 and note in run.stdout.splitlines() and last_line(run) == passed, run.stdout + run.stderr)
+
+        inv = json.loads(pqc_scan(repo, "--format", "json").stdout)
+        check("skill copy: the inventory records the copy and has no finding inside it",
+              inv["not_scanned"].get("skill_copies") == [copy]
+              and not [f for f in inv["findings"] if f["path"].startswith(copy + "/")], inv["not_scanned"])
+        named = [l for l in pqc_scan(repo).stdout.splitlines() if copy in l]
+        check("skill copy: the summary names the copy in one line", len(named) == 1 and note in named[0], named)
+
+        decoy = repo / "tools" / "pqc-readiness"
+        (decoy / "scripts").mkdir(parents=True)
+        (decoy / "SKILL.md").write_text(DECOY_SKILL)
+        (decoy / "scripts" / "crypto_inventory.py").write_text(CLIENT_UNVERIFIED)
+        run = pqc_scan(repo, "--gate")
+        new = [l for l in run.stdout.splitlines() if NEW_ID.match(l)]
+        check("skill copy: a SKILL.md with another name is scanned like any code", run.returncode == 2 and len(new) == 1
+              and " tools/pqc-readiness/scripts/crypto_inventory.py:5 " in new[0] and note in run.stdout.splitlines(),
+              run.stdout + run.stderr)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def live(target):
     rep = tls_probe.probe(target)
     print(tls_probe.to_md(rep))
@@ -490,6 +541,7 @@ def main():
     unit()
     fixture()
     gate()
+    skill_copy()
     if "--live" in sys.argv:
         live(sys.argv[sys.argv.index("--live") + 1])
     print("\n%d failed" % len(FAILS) if FAILS else "\nall passed")

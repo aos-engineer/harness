@@ -77,7 +77,7 @@ AOS will not write through a symlink at `.aos` or anywhere under it, because a l
 
 ## The pqc-scan gate fails
 
-The reference pack's verify gate needs `pqc-scan --gate` to exit 0 at the current tree. Its last line is the verdict, such as `pqc-scan gate: FAIL (1 new P1 finding since origin/main 9c2e41a)`, and each line before it names one new finding as `<id> <path>:<line> <algorithm> <status>`.
+The reference pack's verify gate needs `pqc-scan --gate` to exit 0 at the current tree. Its last line is the verdict, such as `pqc-scan gate: FAIL (1 new P1 finding since origin/main 9c2e41a)`. Each other line names one new finding as `<id> <path>:<line> <algorithm> <status>`, except a line that starts `copies of the pqc-readiness skill not scanned:`, which names the copies of the skill inside the repository that the scan skipped (their detection tables name weak algorithms on purpose).
 
 | Symptom | Meaning and fix |
 |---|---|
