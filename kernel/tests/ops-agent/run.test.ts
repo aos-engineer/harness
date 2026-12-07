@@ -5,7 +5,7 @@ import { gateCheck, runStart, runStatus, stageAdvance } from "../../src/ops/agen
 import { loadPack } from "../../src/pack/load.ts";
 import { listRuns } from "../../src/store/store.ts";
 import { tmpDir, writeFile } from "../helpers.ts";
-import { PACK, approveCurrent, eventTypes, lastEvent, observeTests, reviewApproved, setup, state } from "./fixtures.ts";
+import { PACK, approveCurrent, eventTypes, lastEvent, observeScan, observeTests, reviewApproved, setup, state } from "./fixtures.ts";
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const pack = loadPack(PACK);
@@ -136,6 +136,7 @@ describe("stageAdvance and gateCheck", () => {
     observeTests(ctx, runId);
     expect(stageAdvance(ctx, { runId })).toMatchObject({ advanced: true, stage: "verify", instructions: pack.instructions["bounded/verify"] });
 
+    observeScan(ctx, runId);
     reviewApproved(ctx, runId);
     const done = stageAdvance(ctx, { runId });
     expect(done).toMatchObject({ advanced: true, completed: true, stage: "verify", instructions: null, message: null });
@@ -216,6 +217,7 @@ function finish(runId: string): void {
   stageAdvance(ctx, { runId });
   observeTests(ctx, runId);
   stageAdvance(ctx, { runId });
+  observeScan(ctx, runId);
   reviewApproved(ctx, runId);
   if (!stageAdvance(ctx, { runId }).completed) throw new Error("run did not complete");
 }

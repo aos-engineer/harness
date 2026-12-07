@@ -11,7 +11,7 @@ Agree on a short design, and on the tests that will judge it, before writing cod
 
 ## Skills
 
-Use superpowers:brainstorming when the approach is not obvious.
+Use superpowers:brainstorming when the approach is not obvious. Use aos:pqc-readiness when the change touches keys, secrets, TLS, tokens, certificates, signatures, or stored crypto material, or creates a new app or service, so the design picks post-quantum-ready algorithms and keeps them replaceable.
 
 ## Write scope
 

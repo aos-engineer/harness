@@ -13,6 +13,8 @@ import type { BindingFile } from "./shared.ts";
 import { defaultPackDir } from "../pack-path.ts";
 
 const MIN_BUN = "1.3.11";
+// pqc-scan, which the reference pack's verify gate runs, supports Python 3.9 and newer.
+const MIN_PYTHON = "3.9";
 // The first Claude Code release with onFailure: "block", which lets a dead hook process fail closed.
 const MIN_CLAUDE = "2.1.295";
 const PROBE_TIMEOUT_MS = 10_000;
@@ -21,7 +23,7 @@ const DEFAULT_PACK = defaultPackDir();
 
 const USAGE = `Usage: aos doctor [--pack <dir>] [--root <path>]
 
-Checks Bun, git, Claude Code, the pack (--pack, else AOS_PACK, else the reference pack), its bound
+Checks Bun, git, Python, Claude Code, the pack (--pack, else AOS_PACK, else the reference pack), its bound
 skills, and the hash chain of every run under the root. Exits 1 if any check fails.`;
 
 type Level = "OK" | "WARN" | "FAIL";
@@ -50,6 +52,7 @@ export const doctorCommand: CommandFn = async (io) => {
   const findings: Finding[] = [
     ...guarded("Bun", () => [checkBun()]),
     ...guarded("git", () => [checkGit(io)]),
+    ...guarded("Python", () => [checkPython(io)]),
     ...guarded("Claude Code", () => [checkClaude(io)]),
     ...guarded("repository", () => checkRepo(io, root)),
   ];
@@ -107,6 +110,19 @@ function checkGit(io: CliIO): Finding {
   const r = spawnSync("git", ["--version"], { env: io.env, encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
   if (r.error !== undefined || r.status !== 0) return { level: "FAIL", text: "git --version does not run", fix: "install git" };
   return { level: "OK", text: r.stdout.trim() };
+}
+
+// Without python3 a bounded run of the reference pack can never pass verify, so push stays blocked. AOS still
+// enforces everything, and a pack that never runs pqc-scan does not need it, so this is a WARN.
+function checkPython(io: CliIO): Finding {
+  const fix = `install Python ${MIN_PYTHON} or newer; the reference pack's verify gate runs pqc-scan, which needs it`;
+  const r = spawnSync("python3", ["--version"], { env: io.env, encoding: "utf8", timeout: PROBE_TIMEOUT_MS });
+  if (r.error !== undefined || r.status !== 0) return { level: "WARN", text: "python3 was not found", fix };
+  const text = `${r.stdout}${r.stderr}`.trim();
+  const version = /\d+\.\d+(?:\.\d+)?/.exec(text)?.[0];
+  if (version === undefined) return { level: "WARN", text: `could not read a version from python3 --version (${printable(text)})`, fix };
+  if (!versionAtLeast(version, MIN_PYTHON)) return { level: "WARN", text: `python3 ${version} is older than ${MIN_PYTHON}`, fix };
+  return { level: "OK", text: `python3 ${version}` };
 }
 
 function checkClaude(io: CliIO): Finding {

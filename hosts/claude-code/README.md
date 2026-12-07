@@ -10,7 +10,7 @@ The full documentation is in [`docs/1.0`](../../docs/1.0/): [getting started](..
 
 ## Install
 
-You need Claude Code 2.1.295 or newer, which the Bash guard's fail-closed setting (`onFailure: "block"`) needs, [Bun](https://bun.sh) 1.3.11 or newer on `PATH`, and git. The reference pack's stages name skills from the [superpowers](https://github.com/obra/superpowers) plugin; install it so Claude can load them.
+You need Claude Code 2.1.295 or newer, which the Bash guard's fail-closed setting (`onFailure: "block"`) needs, [Bun](https://bun.sh) 1.3.11 or newer on `PATH`, git, and python3 3.9 or newer, which the reference pack's verify gate needs to run `pqc-scan`. The reference pack's stages name skills from the [superpowers](https://github.com/obra/superpowers) plugin; install it so Claude can load them.
 
 Install the plugin in Claude Code:
 
@@ -22,6 +22,8 @@ Or in two steps, `/plugin marketplace add aos-engineer/harness` then `/plugin in
 
 The plugin is self-contained: `dist/` holds the bundled hook and MCP entry points, and `pack/` holds a copy of the reference pack. `bin/aos.sh` runs them under Bun; without Bun it steps aside, hooks pass through, and each new session says why AOS is off.
 
+`skills/pqc-readiness` is the [pqc-readiness](https://github.com/aos-engineer/pqc-readiness) skill, vendored verbatim at the commit that `pqc-readiness.pin.json` records with a sha256 per file, and a test fails when a vendored file no longer matches its pin. Claude Code puts `bin/` on the Bash tool's `PATH`, so `bin/pqc-scan` lets Claude run the skill's scanner as `pqc-scan --gate`, the command the verify gate asks for. To move to another commit, run `bun run scripts/vendor-pqc-readiness.ts <clone> <commit>` from a checkout and commit the result.
+
 Then install the human-side CLI and prepare your project:
 
 ```bash
@@ -32,7 +34,7 @@ echo ".aos/" >> .gitignore                # run logs are AOS's records, not your
 aos doctor
 ```
 
-`aos doctor` checks Bun, git, Claude Code, the pack, its bound skills, session bindings, and every run log.
+`aos doctor` checks Bun, git, Python, Claude Code, the pack, its bound skills, session bindings, and every run log.
 
 ### From a checkout
 
@@ -50,7 +52,7 @@ In Claude Code:
 2. **Design.** Claude may write only under `docs/specs/`. It presents the design, requests approval, and stops.
 3. **You approve** from your own terminal: `aos approve <run> design`. It shows the request Claude filed and asks you to type the stage name. Then tell Claude to continue.
 4. **Build.** Claude writes the change and runs the tests. AOS records the exit code of the test command itself, so a run piped through `tail` or chained with `|| true` does not count, and Claude is told to run it again on its own. A failing run sends Claude back to fix it.
-5. **Verify.** Claude reviews the change and records the review. Push and `gh pr create` stay blocked until the tests pass and an approved review exists, both at the current tree. An edit after either makes it stale.
+5. **Verify.** Claude runs `pqc-scan --gate`, reviews the change, and records the review. Push and `gh pr create` stay blocked until the tests pass, the scan passes, and an approved review exists, all at the current tree. The scan fails only on fix-now cryptography the change adds, never on what the repository already had. An edit after any of them makes it stale.
 
 A spike (`/aos:run spike: can we ...`) has two stages: frame, where you approve the question and the probe before any file is written, and probe, where Claude may write and commit anything. Spike code can never be pushed or opened as a pull request.
 
@@ -102,6 +104,7 @@ AOS stops lazy or accidental bypass by an agent that is trying to follow the pro
 - **The human-only checks stop lazy bypass, not a determined one.** `aos approve` and `aos run cancel` refuse in an agent session and without a terminal, but a process can clear the variables they check and allocate a pseudo-terminal. The run log records who decided and why.
 - **Test evidence is fingerprinted when the test command finishes.** An edit that a parallel agent makes while the tests run can ride on that run's pass.
 - **Review evidence is claimed by the agent.** AOS records the review Claude reports; it does not verify that the review happened.
+- **The crypto gate sees only what a static scan of the repository can.** It cannot see deployed certificates or runtime settings, and a finding marked `accepted-risk` in `pqc/triage.json` does not fail it. Claude is told never to edit that file to pass the gate; nothing enforces it.
 
 The [security model](../../docs/1.0/security.md) has the complete list, including how each hook fails.
 

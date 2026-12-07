@@ -137,6 +137,7 @@ Checks everything AOS depends on and prints one line per finding: `OK`, `WARN` (
 |---|---|---|
 | Bun | running under Bun 1.3.11 or later | FAIL: not Bun, or older |
 | git | `git --version` runs | FAIL: git missing |
+| Python | `python3 --version` is 3.9 or later | WARN: not found, unreadable, or older. The reference pack's verify gate runs `pqc-scan`, which needs it, so without it a bounded run cannot push |
 | Claude Code | `claude --version` is 2.1.295 or later | WARN: not found, unreadable, or older (a crashed Bash hook could not fail closed) |
 | Repository | inside a git repository, and `.aos/` is gitignored | WARN: not in git (weak freshness), or `.aos/` not ignored (run logs could be committed) |
 | Pack | the pack loads | FAIL: lists every issue the loader found |
