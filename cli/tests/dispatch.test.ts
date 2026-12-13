@@ -21,8 +21,8 @@ test("no command prints the command list", () => {
   for (const cmd of ["approve", "status", "doctor", "run", "mcp"]) expect(r.stdout).toContain(cmd);
 });
 
-test("an unknown command exits 2", () => {
-  const r = aos("frobnicate");
+test.each(["frobnicate", "constructor", "__proto__"])("an unknown command %s exits 2", (cmd) => {
+  const r = aos(cmd);
   expect(r.status).toBe(2);
   expect(r.stderr).toContain("unknown command");
 });

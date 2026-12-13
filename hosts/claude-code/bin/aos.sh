@@ -10,7 +10,12 @@
 # Usage: aos.sh hook <event>   |   aos.sh mcp
 # Set AOS_PLUGIN_SOURCE=1 to run the TypeScript sources in bin/ instead of dist/ (a source checkout only).
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+# Resolve the entry relative to this script without starting dirname or a subshell on every hook.
+case "$0" in
+  /*) bin=${0%/*} ;;
+  */*) bin=./${0%/*} ;;
+  *) bin=. ;;
+esac
 kind=$1
 [ "$#" -gt 0 ] && shift
 
@@ -25,9 +30,9 @@ esac
 
 if command -v bun >/dev/null 2>&1; then
   if [ "${AOS_PLUGIN_SOURCE:-}" = 1 ]; then
-    exec bun "$root/bin/$entry.ts" "$@"
+    exec bun "$bin/$entry.ts" "$@"
   fi
-  exec bun "$root/dist/$entry.js" "$@"
+  exec bun "$bin/../dist/$entry.js" "$@"
 fi
 
 if [ "$kind" = mcp ]; then

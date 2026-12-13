@@ -3,12 +3,10 @@
 // payload on stdin. It always exits 0 and speaks only through JSON on stdout: a non-zero exit is left
 // for a runtime that died, which is what the Bash guard's `onFailure: "block"` catches.
 //
-// It runs before and after every tool call, so its imports stay small: the kernel barrel and this
-// plugin's own src, nothing from the CLI.
+// It runs before and after every tool call, so only load the kernel's hook entry point.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { text } from "node:stream/consumers";
-import { handleHook, payloadFailsafe, type HookDecision } from "@aos-harness/kernel";
+import { handleHook, payloadFailsafe, type HookDecision } from "@aos-harness/kernel/hooks";
 import { CLI_EVENTS, HOOK_EVENT } from "../src/events.ts";
 import { normalize } from "../src/payload.ts";
 import { render } from "../src/render.ts";
@@ -53,7 +51,7 @@ export function respond(arg: string, raw: string, opts: RespondOptions = {}): st
 
 async function main(): Promise<void> {
   const arg = process.argv[2] ?? "";
-  const raw = await text(process.stdin);
+  const raw = await Bun.stdin.text();
   capture(arg, raw);
   const stdout = respond(arg, raw, projectDir());
   if (stdout !== "") process.stdout.write(stdout);
@@ -83,9 +81,9 @@ function capture(arg: string, raw: string): void {
   const dir = process.env.AOS_HOOK_CAPTURE_DIR;
   if (dir === undefined || dir === "") return;
   try {
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     const name = `${Date.now()}-${process.pid}-${arg.replace(/[^a-z-]/g, "_") || "none"}.json`;
-    writeFileSync(join(dir, name), raw);
+    writeFileSync(join(dir, name), raw, { flag: "wx", mode: 0o600 });
   } catch {
     // Capture is a debugging aid.
   }

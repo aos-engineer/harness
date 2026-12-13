@@ -27,7 +27,7 @@ export async function dispatch(io: CliIO, commands: Record<string, CommandEntry>
     io.out(`aos ${version()}\n\nUsage: aos <command> [options]\n\n` + Object.values(commands).map((c) => "  " + c.help).join("\n"));
     return 0;
   }
-  const entry = commands[cmd];
+  const entry = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!entry) {
     io.err(`aos: unknown command "${cmd}". Run aos --help for the list.`);
     return 2;

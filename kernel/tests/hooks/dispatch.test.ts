@@ -396,6 +396,15 @@ describe("payloadFailsafe", () => {
     expect(payloadFailsafe("pre-tool", site(repo, null, null), err)).toEqual(ALLOW);
     expect(payloadFailsafe("stop", site(repo, null), err)).toEqual(ALLOW);
   });
+
+  test("hook errors redact credentials in both the denial and the logged cause", () => {
+    const error = new Error("token=syntheticMainValue", { cause: new Error("Bearer syntheticCauseValue") });
+    const decision = payloadFailsafe("pre-tool", site(repo, null), error);
+    expect(decision).toMatchObject({ kind: "deny", reason: expect.stringContaining("[REDACTED]") });
+    const log = readFileSync(join(repo, ".aos/hook-errors.log"), "utf8");
+    expect(log).toContain("Error: [REDACTED] <- Error: [REDACTED]");
+    expect(JSON.stringify(decision) + log).not.toContain("synthetic");
+  });
 });
 
 describe("failsafeDecision", () => {

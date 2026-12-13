@@ -232,7 +232,7 @@ The plugin's entry point, `bin/aos-mcp.ts`, takes the project from `CLAUDE_PROJE
 
 A marketplace install copies only the plugin directory into Claude Code's cache, so the plugin cannot reach the workspace's `node_modules` or the repository's `packs/`. [`scripts/build-plugin.ts`](../../scripts/build-plugin.ts) (`bun run build:plugin`) makes it self-contained:
 
-- It bundles `bin/aos-hook.ts` and `bin/aos-mcp.ts`, with the kernel, the MCP SDK, ajv, and js-yaml inlined, into `hosts/claude-code/dist/aos-hook.js` and `dist/aos-mcp.js` (Bun target, ESM, whitespace and syntax minification only, so identifiers stay readable in `hook-errors.log` stack traces).
+- It bundles `bin/aos-hook.ts` and `bin/aos-mcp.ts` into `hosts/claude-code/dist/aos-hook.js` and `dist/aos-mcp.js`. Both are Bun ESM bundles. The hook imports `@aos-harness/kernel/hooks` and keeps readable identifiers for diagnostics. Only the MCP bundle includes the MCP SDK, ajv and js-yaml, and it minifies identifiers too.
 - It copies `packs/feature-delivery` into `hosts/claude-code/pack`, leaving out the pack's workspace `package.json`.
 - Both outputs are committed, because the marketplace installs straight from git. `bun run build:plugin:check` rebuilds into a temporary directory and fails if any committed file differs or is extra. CI and the release workflow both run it, then run the end-to-end suite with `AOS_E2E_HOOK=bundle`, so every hook goes through the launcher and the committed bundle the way a marketplace install does.
 - `bun run validate:configs` ([`scripts/validate-configs.ts`](../../scripts/validate-configs.ts)) checks what a release ships on every pull request: one version across the manifests in [`scripts/release/versioned.ts`](../../scripts/release/versioned.ts), every pack (the sources and the plugin's copy) loading as a valid data-only pack, every marketplace entry pointing inside the repository at a plugin of the same name, and a non-empty `CHANGELOG.md` section for the version, read the way the release workflow reads it. It is a required check on `main`, alongside `test`.
@@ -241,7 +241,7 @@ A marketplace install copies only the plugin directory into Claude Code's cache,
 
 ### The npm package
 
-The workspace CLI imports `@aos-harness/kernel` from source, and that package is not published. [`scripts/release/pack-cli.ts`](../../scripts/release/pack-cli.ts) builds the `aos-harness` package as a bundle instead: `dist/aos.js` (the CLI with the kernel and its dependencies inlined), `pack/` (the reference pack, without its `package.json`), the README, the license, and a manifest with no runtime dependencies. The bin is a Bun script, so Bun must be on PATH even when the package is installed with npm.
+The workspace CLI imports `@aos-harness/kernel` from source. [`scripts/release/pack-cli.ts`](../../scripts/release/pack-cli.ts) bundles the kernel and its dependencies into the `aos-harness` package. The entry point `dist/aos.js` loads each command from sibling files on demand. Keep the entire `dist/` directory together. Only `doctor` and `mcp` load ajv, and only `mcp` loads the MCP SDK. The package includes the reference pack in `pack/`, the README, the license and a manifest with no runtime dependencies. Bun must be on PATH even when the package is installed with npm.
 
 `defaultPackDir()` in [`cli/src/pack-path.ts`](../../cli/src/pack-path.ts) finds the reference pack in both layouts: `pack/` next to the package root (the published bundle), else `../packs/feature-delivery` (a source checkout). [releasing.md](releasing.md) covers the release workflow.
 
@@ -251,13 +251,15 @@ The workspace CLI imports `@aos-harness/kernel` from source, and that package is
 
 ## Performance
 
-Every hook is a fresh Bun process, and its wall time is added to the tool call. The plugin README records the measurements of the shipped bundle: on an Apple Silicon laptop with Bun 1.4.0, the PreToolUse guards measure a median of about 50 ms and a p95 of 54 to 60 ms, about 45 ms of which is starting Bun and loading the bundle; a PostToolUse that records a test run also fingerprints the working tree, and measured a median of 107 ms and a p95 of 123 ms on a clone of this repository, over the target. That cost grows with the size of the working tree. A push or PR create in a stage where the oracle is frozen evaluates its gate on the spot, paying for a fingerprint and an oracle re-hash, and a test run recorded there pays for the re-hash too; with this repository's 73 test files as the oracle, the re-hash added about 14 ms to those hooks' medians. The target is a p95 under 100 ms per hook. Measure your own machine and repository with (`--bundle` times the shipped bundle; without it the sources are timed, which also pays for transpiling them):
+Each hook starts a new Bun process. A bound hook verifies the log and the snapshot pin before projecting the events it already parsed. It computes at most one tree fingerprint. For a typical index without tracked `.aos/` files, that takes three Git calls. A frozen test run or a push that evaluates a frozen gate also re-hashes the oracle.
+
+The target is a p95 under 100 ms per hook. The [plugin README](../../hosts/claude-code/README.md) records measured timings. Run the benchmark below to time the shipped bundle on your machine. Omit `--bundle` to include source transpilation.
 
 ```bash
 bun run scripts/bench-hook.ts --bundle
 ```
 
-This is why the hook path avoids ajv, computes the tree fingerprint at most once per call, and pays only one binding lookup in an unbound session. It does replay the run's log on every call, which measured about 1.3 ms at p95 for 200 events and 3.5 ms for 1,000, because trusting the snapshot let an edited `state.json` change what AOS enforced.
+An unbound session skips replay. A bound session still checks every event, because trusting the contents of `state.json` would let a snapshot edit change what AOS enforced.
 
 ## Tests
 

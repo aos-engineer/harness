@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./hooks": "./src/hooks/index.ts",
     "./mcp": "./src/mcp/index.ts",
     "./schema/pack.schema.json": "./schema/pack.schema.json",
     "./ajv-static": "./src/util/ajv-static.ts"

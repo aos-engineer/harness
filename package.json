@@ -2,6 +2,7 @@
   "name": "aos-harness-monorepo",
   "version": "1.0.0-next.0",
   "private": true,
+  "packageManager": "bun@1.4.5",
   "license": "MIT",
   "type": "module",
   "workspaces": [

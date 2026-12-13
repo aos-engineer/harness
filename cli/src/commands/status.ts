@@ -1,7 +1,5 @@
-// aos status: read-only, so it needs no terminal. The list reads each run's snapshot, which is cheap; a
-// single run's summary replays and verifies the whole log first, so it never presents a tampered run as
-// healthy.
-import { evaluateGate, listRuns, loadState, projector, readLog, renderSummary, RunNotFoundError, treeFingerprint, verifyChain, withOracle } from "@aos-harness/kernel";
+// loadState verifies the chain and the snapshot pin before replaying any events.
+import { ChainError, evaluateGate, listRuns, loadState, projector, renderSummary, RunNotFoundError, treeFingerprint, withOracle } from "@aos-harness/kernel";
 import type { RunLocation, RunState } from "@aos-harness/kernel";
 import type { CliIO, CommandFn } from "../io.ts";
 import { parseFlags, printable, resolveRoot, UsageError } from "./shared.ts";
@@ -38,18 +36,12 @@ function listAll(io: CliIO, root: string, json: boolean): number {
   const rows: Array<{ run: string; status: string; tier: string; stage: string } | { run: string; error: string }> = [];
   for (const run of listRuns(root)) {
     try {
-      // The snapshot alone trusts any edit that keeps its last event intact, so the list checks the whole
-      // chain, as `aos status <run>` does: a person reading this should see a tampered run.
-      const chain = verifyChain({ root, run });
-      if (!chain.ok) {
-        rows.push({ run, error: `log tampered or corrupt at seq ${chain.badSeq ?? "?"}` });
-        continue;
-      }
       const { state } = loadState({ root, run }, projector);
       rows.push({ run, status: state.status, tier: state.tier, stage: state.current.stage });
     } catch (e) {
       // One damaged run must not hide the others.
-      rows.push({ run, error: `unreadable: ${e instanceof Error ? e.message : String(e)}` });
+      const error = e instanceof ChainError ? `log tampered or corrupt at seq ${e.badSeq ?? "?"}` : `unreadable: ${e instanceof Error ? e.message : String(e)}`;
+      rows.push({ run, error });
     }
   }
   if (json) io.out(JSON.stringify(rows, null, 2));
@@ -63,20 +55,26 @@ function listAll(io: CliIO, root: string, json: boolean): number {
 }
 
 function showOne(io: CliIO, loc: RunLocation, json: boolean): number {
-  let chain;
+  let state: RunState;
+  let reason: string | null = null;
   try {
-    chain = verifyChain(loc);
+    // The projection omits the reason. Collect it from the same verified events we display.
+    state = loadState(loc, {
+      apply(prev, event) {
+        if (event.type === "run.cancelled") reason = event.data.reason;
+        return projector.apply(prev, event);
+      },
+    }).state;
   } catch (e) {
+    if (e instanceof ChainError) {
+      io.err(`Run log is tampered or corrupt at seq ${e.badSeq ?? "?"}. Run aos doctor.`);
+      return 1;
+    }
     if (!(e instanceof RunNotFoundError)) throw e;
     io.err(`aos status: ${e.message}. Pass --root if the run lives in another checkout.`);
     return 1;
   }
-  if (!chain.ok) {
-    io.err(`Run log is tampered or corrupt at seq ${chain.badSeq ?? "?"}. Run aos doctor.`);
-    return 1;
-  }
-  const { state } = loadState(loc, projector);
-  if (state.status !== "active") return showEnded(io, loc, state, json);
+  if (state.status !== "active") return showEnded(io, state, json, state.status === "cancelled" ? reason : null);
   // The tree is read where the run was found, which is where the agent's hooks read it too.
   const tree = withOracle(state, treeFingerprint(loc.root, { git: state.git, changes: state.changes }));
   const gate = evaluateGate(state, state.current.stage, tree);
@@ -93,10 +91,9 @@ function showOne(io: CliIO, loc: RunLocation, json: boolean): number {
  * A completed or cancelled run has no work left, so evaluating its gate now would list gaps nobody will
  * close. It is shown as it ended: the stage it stopped at and the last gate result the log recorded.
  */
-function showEnded(io: CliIO, loc: RunLocation, state: RunState, json: boolean): number {
+function showEnded(io: CliIO, state: RunState, json: boolean, reason: string | null): number {
   const { stage, index } = state.current;
   const gate = state.lastGate[stage] ?? null;
-  const reason = state.status === "cancelled" ? cancelReason(loc) : null;
   const { used, limit } = state.budget.iterations;
   if (json) {
     const ended = { run: state.run, status: state.status, tier: state.tier, stage, stages: state.stages, gate, final: true, iterations: { used, limit } };
@@ -113,14 +110,4 @@ function showEnded(io: CliIO, loc: RunLocation, state: RunState, json: boolean):
   ];
   io.out(printable(lines.join("\n")));
   return 0;
-}
-
-// The projection keeps only the status, so the reason comes from the log, which was just verified.
-function cancelReason(loc: RunLocation): string | null {
-  const events = readLog(loc).events;
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if (e.type === "run.cancelled") return e.data.reason;
-  }
-  return null;
 }

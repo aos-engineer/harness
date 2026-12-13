@@ -93,6 +93,27 @@ test("excludes only .aos itself, not names that start with it", () => {
   expect(fp(repo)).not.toBe(a);
 });
 
+test.each(["--index-version=4", "--split-index"])("still removes tracked run files with %s", (format) => {
+  const original = fp(repo);
+  writeFile(repo, ".aos/runs/R/log.jsonl", "{}\n");
+  git(repo, "add", "-A");
+  git(repo, "update-index", format);
+  expect(fp(repo)).toBe(original);
+  expect(git(repo, "ls-files", ".aos")).toBe(".aos/runs/R/log.jsonl\n");
+});
+
+test("only the top-level run directory is excluded when fingerprinting from a subdirectory", () => {
+  const original = fp(repo);
+  writeFile(repo, ".aos/nested/run.json", "run");
+  const sub = join(repo, "sub");
+  mkdirSync(sub);
+  expect(fp(sub)).toBe(original);
+  writeFile(sub, ".aos/nested/run.json", "tracked by freshness");
+  const nested = fp(sub);
+  expect(nested).not.toBe(original);
+  expect(nested).toBe(fp(repo));
+});
+
 test("unchanged by committing the current tree", () => {
   writeFile(repo, "a.ts", "x");
   const a = fp(repo);

@@ -6,7 +6,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { ErrorObject, ValidateFunction } from "ajv";
+import type { Ajv, ErrorObject, ValidateFunction } from "ajv";
 import pkg from "../../package.json" with { type: "json" };
 import { evidenceRecord, gateCheck, requestApproval, runStart, runStatus, stageAdvance, taskAdd, taskComplete } from "../ops/agent.ts";
 import type { EvidenceInput } from "../ops/agent.ts";
@@ -96,15 +96,14 @@ const failure = (text: string): CallToolResult => ({ isError: true, content: [{ 
 
 // ajv loads on first use through the shared loader, so the subpath imports cleanly under Node (ajv is
 // CommonJS) and a bundled entry point can supply it.
-const validators = new Map<string, ValidateFunction>();
+let compiler: Ajv | undefined;
 function validator(name: string): ValidateFunction {
-  let v = validators.get(name);
-  if (v === undefined) {
+  // Ajv caches by schema object, so tools with the same arguments share the compiled validator.
+  if (!compiler) {
     const { Ajv } = loadAjv();
-    v = new Ajv({ allErrors: true, discriminator: true }).compile(ARGUMENT_SCHEMAS[name] ?? {});
-    validators.set(name, v);
+    compiler = new Ajv({ allErrors: true, discriminator: true });
   }
-  return v;
+  return compiler.compile(ARGUMENT_SCHEMAS[name]!);
 }
 
 function describeErrors(errors: ErrorObject[]): string {

@@ -91,7 +91,7 @@ The tag must be `v` followed by the version, exactly as in the manifests.
 
 ## 7. What the workflow does
 
-Pushing a `v*` tag runs `.github/workflows/release.yml` on Ubuntu in the `npm-publish` environment, with Bun 1.4.0 and Node 24. Its permissions are `contents: write` (to create the release) and `id-token: write` (for npm provenance). In order:
+Pushing a `v*` tag runs `.github/workflows/release.yml` on Ubuntu in the `npm-publish` environment, with Bun 1.4.5 and Node 24. Its permissions are `contents: write` (to create the release) and `id-token: write` (for npm provenance). In order:
 
 1. **Verify the tag, the branch, and every version.** `bun run scripts/release/verify-tag.ts` reads the tag from `GITHUB_REF_NAME` and fails unless it is `v<semver>`, points at `HEAD`, `HEAD` is an ancestor of `origin/main`, the worktree is clean, and all six manifests carry the version.
 2. **Extract the release notes** from the version's `CHANGELOG.md` section (runbook step 3), and fail if there are none. This runs before anything is published, because a published version number can never be reused.
@@ -101,7 +101,7 @@ Pushing a `v*` tag runs `.github/workflows/release.yml` on Ubuntu in the `npm-pu
 6. **Check the plugin bundles** with `bun run build:plugin:check`.
 7. **Run the end-to-end suite through the shipped plugin** with `AOS_E2E_HOOK=bundle bun test ./tests/e2e`: every hook goes through `bin/aos.sh` and the committed `dist/` bundle.
 8. **Validate the release configs** with `bun run validate:configs`: versions, packs, the marketplace entry, and the CHANGELOG section.
-9. **Pack the CLI.** `scripts/release/pack-cli.ts` bundles the CLI with the kernel and its dependencies into `dist/aos.js`, copies the reference pack to `pack/`, adds the CLI README and the license, and writes a manifest with no runtime dependencies.
+9. **Pack the CLI.** `scripts/release/pack-cli.ts` writes the entry point `dist/aos.js` and its command and shared modules to `dist/`. It copies the reference pack to `pack/`, adds the CLI README and the license, and writes a manifest with no runtime dependencies.
 10. **Smoke the packed CLI** by running `bun dist/aos.js --version` from the packed directory.
 11. **Choose the dist-tag:** `next` if the tag contains a hyphen, otherwise `latest`.
 12. **Install npm 11.21.1**, pinned, because trusted publishing needs npm 11.5.1 or later.

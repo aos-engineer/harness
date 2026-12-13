@@ -12,6 +12,15 @@
 - In a frozen stage, a command run counts only if the whole command was one of its role's commands as listed, run from the repository root, and the oracle matched the pin when it ended. Observed command evidence in a pinned run records both (`exact`, `oracle`), and the observer says at once when a run will not count.
 - New event `oracle.pinned`, and `action.blocked` with action `oracle`.
 
+### Performance
+
+- Hooks load only the kernel modules they use. Most tree fingerprints now take three Git calls. Run replay reuses the events parsed during verification, and the CLI loads commands on demand.
+
+### Security
+
+- Updated the MCP SDK, js-yaml and their locked dependencies. New local run records, session bindings and debugging captures use owner-only permissions on POSIX systems. Hook errors redact credentials before logging or displaying them.
+- An append checks the entire previously verified log prefix again under the lock. Session cleanup refuses linked directories, and artifact reuse refuses symbolic links.
+
 ## 1.0.0-next.0 (2026-10-19)
 
 The first 1.0 prerelease. AOS is no longer a separate orchestrator: it runs inside Claude Code as a plugin and gates what the agent may do on evidence it observes. This is a preview for early adopters; npm `latest` stays on 0.11 until 1.0 is stable.
