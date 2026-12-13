@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.0-next.1
+
 ### Breaking
 
 - The reference pack's bounded tier now freezes an oracle when build begins. A repository needs an `aos-oracle.txt` listing at least one existing acceptance test before a bounded run can leave design. In build and verify, only a test command typed exactly as the pack lists it, from the repository root, counts; a full-suite command that needs an argument must be its own entry in the `test` role, and the reference pack adds `go test ./...`.
