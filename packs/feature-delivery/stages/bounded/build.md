@@ -12,7 +12,7 @@ Implement the approved design, test first.
 
 ## Skills
 
-Use superpowers:test-driven-development.
+Use superpowers:test-driven-development. Use aos:pqc-readiness when the change touches keys, secrets, TLS, tokens, certificates, signatures, or stored crypto material, or creates a new app or service.
 
 ## Write scope
 

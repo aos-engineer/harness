@@ -7,6 +7,9 @@ version: 1.0.0
 
 roles:
   test: ["bun test", "bun run test", "npm test", "npm run test", "pnpm test", "yarn test", "pytest", "go test", "go test ./...", "cargo test"]
+  # The pqc-readiness scanner's gate. It exits 2 only for fix-now cryptography new since the merge base, so a
+  # repository's existing crypto debt never blocks a push. The Claude Code plugin puts pqc-scan on PATH.
+  crypto: ["pqc-scan --gate"]
 
 classify:
   rules:
@@ -41,12 +44,12 @@ tiers:
     stages:
       - name: design
         writes: ["docs/specs/"]
-        bind: ["superpowers:brainstorming"]
+        bind: ["superpowers:brainstorming", "aos:pqc-readiness"]
         model: reasoning
         gate: { decider: human }
       - name: build
         writes: any
-        bind: ["superpowers:test-driven-development"]
+        bind: ["superpowers:test-driven-development", "aos:pqc-readiness"]
         model: fast
         gate:
           decider: rule
@@ -61,6 +64,7 @@ tiers:
           decider: rule
           requires:
             - { kind: command, role: test, result: exit_zero, provenance: observed, fresh: true }
+            - { kind: command, role: crypto, result: exit_zero, provenance: observed, fresh: true }
             - { kind: review, status: approved, provenance: claimed, fresh: true }
 
 actions:

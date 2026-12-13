@@ -20,9 +20,14 @@ test("spike frame allows no writes; design is limited to docs/specs/", () => {
   expect(p.tiers.spike!.stages[0].writes).toEqual([]); expect(p.tiers.bounded!.stages[0].writes).toEqual(["docs/specs/"]);
 });
 
-test("binds only public superpowers skills", () => {
+test("binds only public skills: superpowers, and the pqc-readiness skill the plugin ships", () => {
   const binds = Object.values(pack().tiers).flatMap(t => t!.stages.flatMap(s => s.bind));
-  for (const b of binds) expect(b).toMatch(/^superpowers:(brainstorming|writing-plans|test-driven-development|verification-before-completion|requesting-code-review)$/);
+  for (const b of binds) expect(b).toMatch(/^(superpowers:(brainstorming|writing-plans|test-driven-development|verification-before-completion|requesting-code-review)|aos:pqc-readiness)$/);
+});
+
+test("design and build bind the pqc-readiness skill; verify runs its gate instead", () => {
+  const bounded = pack().tiers.bounded!.stages;
+  expect(bounded.map(s => s.bind.includes("aos:pqc-readiness"))).toEqual([true, true, false]);
 });
 
 test("probe, build, and verify write anywhere", () => {
@@ -48,11 +53,21 @@ test("human gates on frame and design; build needs every task and an observed fr
   });
 });
 
-test("verify needs an observed fresh test run and a fresh approved review", () =>
+test("verify needs fresh observed test and pqc-scan runs and a fresh approved review", () =>
   expect(pack().tiers.bounded!.stages[2]!.gate.requires).toEqual([
     { kind: "command", role: "test", result: "exit_zero", provenance: "observed", fresh: true },
+    { kind: "command", role: "crypto", result: "exit_zero", provenance: "observed", fresh: true },
     { kind: "review", status: "approved", provenance: "claimed", fresh: true },
   ]));
+
+test("the crypto role is exactly the scanner's gate command", () => expect(pack().roles.crypto).toEqual(["pqc-scan --gate"]));
+
+test("verify tells the agent to run the gate unmasked and leaves accepted risk to the human", () => {
+  const text = pack().instructions["bounded/verify"]!;
+  expect(text).toContain("`pqc-scan --gate`");
+  expect(text).toMatch(/stop and ask the human/);
+  expect(text).toMatch(/Never edit `pqc\/triage\.json`/);
+});
 
 test("model hints: reasoning to frame, design, and verify; fast to probe and build", () => {
   const p = pack();

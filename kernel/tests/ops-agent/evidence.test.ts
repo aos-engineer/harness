@@ -8,7 +8,7 @@ import { runPaths } from "../../src/store/paths.ts";
 import type { Evidence } from "../../src/types.ts";
 import { sha256Tag } from "../../src/util/hash.ts";
 import { tmpDir, writeFile } from "../helpers.ts";
-import { approveCurrent, lastEvent, observeTests, reviewApproved, setup, state, toBuild } from "./fixtures.ts";
+import { approveCurrent, lastEvent, observeScan, observeTests, reviewApproved, setup, state, toBuild } from "./fixtures.ts";
 
 let repo: string;
 let ctx: OpContext;
@@ -253,6 +253,7 @@ test("nothing but status works on a finished run", () => {
   advance(runId);
   observeTests(ctx, runId);
   advance(runId);
+  observeScan(ctx, runId);
   reviewApproved(ctx, runId);
   expect(advance(runId).completed).toBe(true);
   expect(() => taskAdd(ctx, { runId, title: "late" })).toThrow(code("refused"));

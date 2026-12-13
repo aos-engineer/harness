@@ -46,13 +46,22 @@ export function approveCurrent(ctx: OpContext, run: string): void {
 
 /** A test run the observer hook saw at the current tree. */
 export function observeTests(ctx: OpContext, run: string, exitCode = 0): void {
+  observeCommand(ctx, run, "test", "bun test", exitCode);
+}
+
+/** A `pqc-scan --gate` run the observer hook saw at the current tree. */
+export function observeScan(ctx: OpContext, run: string, exitCode = 0): void {
+  observeCommand(ctx, run, "crypto", "pqc-scan --gate", exitCode);
+}
+
+function observeCommand(ctx: OpContext, run: string, role: string, command: string, exitCode: number): void {
   const s = state(ctx, run);
   const { fingerprint } = ctx.tree(s.root, { git: s.git, changes: s.changes });
   append(ctx, run, [{
     type: "evidence.recorded", actor: HOOK,
     data: {
       id: ulid(), kind: "command", provenance: "observed", fingerprint, changes: s.changes, stage: s.current.stage, agent: null,
-      role: "test", command: "bun test", exitCode, masked: false, outputSha256: sha256Tag(""), tail: "",
+      role, command, exitCode, masked: false, outputSha256: sha256Tag(""), tail: "",
       // The hook stamps a pinned run's evidence with the oracle it ran against.
       ...(s.oracle === undefined ? {} : { exact: true, oracle: currentOracle(s)!.digest }),
     },

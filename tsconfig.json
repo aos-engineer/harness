@@ -28,6 +28,7 @@
     "scripts/bench-hook.ts",
     "scripts/build-plugin.ts",
     "scripts/validate-configs.ts",
+    "scripts/vendor-pqc-readiness.ts",
     "scripts/release/*.ts"
   ]
 }

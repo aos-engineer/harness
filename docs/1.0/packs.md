@@ -192,6 +192,8 @@ A role match after the tool call becomes observed command evidence with its exit
 - **Masked runs.** When something other than the test command could decide the exit status, the run is recorded as masked and does not satisfy the requirement. That is any command line joined with a pipe, `||`, `;`, `&`, or a newline between commands (a trailing `;` or newline is fine), a test command negated with `!`, or one running inside a `$(...)` substitution. `&&` does not mask, because it keeps a failure of either side: `cd app && bun test` counts. The agent is told to re-run the command on its own.
 - **Runs with no exit code.** A backgrounded, interrupted, or timed-out run is not recorded, and the agent is told to run it in the foreground.
 
+A role can be any command whose exit status a gate should judge, not only tests. The reference pack's `crypto` role is `pqc-scan --gate`: `pqc-scan --gate`, `/path/to/pqc-scan --gate`, and `cd app && pqc-scan --gate` all play it, while `pqc-scan --help` does not. Once the oracle is frozen, only the command typed exactly as listed, alone, from the repository root counts, as for tests.
+
 ## Write scopes
 
 `writes` limits where the file-edit tools (Write, Edit, MultiEdit, NotebookEdit) may write during the stage:
@@ -274,9 +276,11 @@ There is no way to change a frozen oracle in this release. If it is wrong, the a
 | Tier | Stages | Gates |
 |---|---|---|
 | `spike` | frame, probe | frame is a human gate with no file writes; probe writes anywhere and has a rule gate with no requirements. Commit is always allowed; push, PR create, and deploy never are. |
-| `bounded` | design, build, verify | design writes only under `docs/specs/` and the oracle, needs an oracle, and needs your approval; the oracle freezes when build begins; build needs every task done, a fresh observed test run, and an unchanged oracle; verify needs a fresh observed test run, a fresh approved review, and an unchanged oracle. Commit is allowed in build and verify; push and PR create after the verify gate passes; deploy never. |
+| `bounded` | design, build, verify | design writes only under `docs/specs/` and the oracle, needs an oracle, and needs your approval; the oracle freezes when build begins; build needs every task done, a fresh observed test run, and an unchanged oracle; verify needs a fresh observed test run, a fresh observed `pqc-scan --gate` run that exits 0, a fresh approved review, and an unchanged oracle. Commit is allowed in build and verify; push and PR create after the verify gate passes; deploy never. |
 
 Its [README](../../packs/feature-delivery/README.md) has the full tables.
+
+The `crypto` role runs the gate of the [pqc-readiness](https://github.com/aos-engineer/pqc-readiness) scanner, which the Claude Code plugin vendors and puts on the Bash tool's `PATH` as `pqc-scan`. It needs python3 3.9 or newer and git. It exits 2 only for fix-now (P1) cryptography that is new since the merge base of `HEAD` with the first of `origin/HEAD`, `origin/main`, `origin/master`, `main`, or `master`, so the crypto debt a repository already has never blocks a push. Design and build bind `aos:pqc-readiness`, the skill the plugin ships, for changes that touch keys, secrets, TLS, tokens, certificates, signatures, or stored crypto material, or that create a new app or service. A host other than the Claude Code plugin needs `pqc-scan` on `PATH` itself; the scanner's README covers running it from a clone.
 
 ## Write your own pack
 

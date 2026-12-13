@@ -160,8 +160,17 @@ function record(loc: RunLocation, data: Evidence): void {
 
 /** Observed test evidence at the current tree. */
 export function testRun(loc: RunLocation, exitCode: number | null): void {
+  commandRun(loc, "test", "bun test", exitCode);
+}
+
+/** An observed `pqc-scan --gate` run at the current tree. */
+export function cryptoRun(loc: RunLocation, exitCode: number | null): void {
+  commandRun(loc, "crypto", "pqc-scan --gate", exitCode);
+}
+
+function commandRun(loc: RunLocation, role: string, command: string, exitCode: number | null): void {
   const data: CommandEvidence = {
-    ...evidenceBase(loc), kind: "command", role: "test", command: "bun test", exitCode, masked: false,
+    ...evidenceBase(loc), kind: "command", role, command, exitCode, masked: false,
     outputSha256: "sha256:" + "0".repeat(64), tail: "", provenance: "observed",
     // The hook stamps a pinned run's evidence with the oracle it ran against.
     ...stamp(state(loc)),
@@ -182,6 +191,7 @@ export function review(loc: RunLocation): void {
 /** Everything the bounded verify gate needs, fresh at the current tree. */
 export function pass(loc: RunLocation): void {
   testRun(loc, 0);
+  cryptoRun(loc, 0);
   review(loc);
 }
 

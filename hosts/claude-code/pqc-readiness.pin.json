@@ -1,0 +1,21 @@
+{
+  "source": "https://github.com/aos-engineer/pqc-readiness",
+  "commit": "7799f4bbf0e020c5d1ebeb27b13ea51b3eaecd48",
+  "path": "skills/pqc-readiness",
+  "files": {
+    "SKILL.md": "332d5c07db9324268e5b72867fc54dd2060a8e6749b2983faa7e1d8647a34bec",
+    "agents/openai.yaml": "ff58d572a17d530ceac5920831c11d36f9907287bbd8b723973db8cde4783136",
+    "evals/evals.json": "7a3121dc30b7912320d9a775052c32fef02fb0e30146239f389b1d5f42e89014",
+    "references/advisory.md": "b72ec68cb931bc9db52d4cf9dc7eaa96724613839e8eb0007a43e98f62d9a46f",
+    "references/classification.md": "50da00da420d3c55fbee6177d8b66f357eb0a38c39cfdbf5f8a48f2e873bbc98",
+    "references/practice-areas.md": "fc6027af0e7cf8c8851555d46e7d12294b938cf8a03737997c4a3842a0c053b2",
+    "references/remediation.md": "6b597969e8a5fbf1ebaa50a0eb72e7ea105a84bde5feb154f9719b36926e85ba",
+    "references/templates.md": "3750b875ee4652631440595997297edec67b4f66a399e73dd59d6ee7be4938f9",
+    "references/where-to-look.md": "c848f7ed7ec54bf95cc88878a992140fdef67ebb7d078c9185a49b55eb6d9618",
+    "scripts/build_fixture_repo.py": "65a035e87ca87b502601a7819217a3c6d8a680dedeca330b1b249da3e83a6014",
+    "scripts/crypto_inventory.py": "62980b000b9c3e55ce5ec256d49303563aa4b5cecb37fe3d2a3cdf9cb96ba475",
+    "scripts/pqc-scan": "7716ed5f5ca83995cd1f4931b8b08cd5df1c41fc516bfc62817dcd5b10a90165",
+    "scripts/test_scripts.py": "fa7a3df9a8367db38a4d24333dce8196e47f10aae75cda32e5c1e3b67d8b6f57",
+    "scripts/tls_probe.py": "31f70b7b30180d26f0f1ea814093bc1977770e7c9987031882778ee6770927e8"
+  }
+}

@@ -12,7 +12,7 @@ import { approve, humanActor } from "../../src/ops/human.ts";
 import type { HookDecision } from "../../src/types.ts";
 import { ORACLE_MANIFEST, ORACLE_TEST, writeFile } from "../helpers.ts";
 import { ALLOW, bashTool, bound, input, writeTool } from "../hooks/helpers.ts";
-import { append, lastEvent, loc, observeTests, reviewApproved, setup, state } from "./fixtures.ts";
+import { append, lastEvent, loc, observeScan, observeTests, reviewApproved, setup, state } from "./fixtures.ts";
 
 let repo: string;
 let ctx: OpContext;
@@ -86,11 +86,13 @@ describe("editing the tests instead of the code", () => {
     observeTests(ctx, run);
     expect(advance(run)).toMatchObject({ advanced: true, stage: "verify" });
     observeTests(ctx, run);
+    observeScan(ctx, run);
     reviewApproved(ctx, run);
     bound(repo, run);
     expect(pre(bashTool("git push"))).toEqual(ALLOW);
     writeFile(repo, "tests/acceptance/extra.test.ts", "// a test nobody approved\n");
     observeTests(ctx, run);
+    observeScan(ctx, run);
     reviewApproved(ctx, run);
     const d = pre(bashTool("git push"));
     expect(d.kind).toBe("deny");

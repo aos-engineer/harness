@@ -5,9 +5,10 @@ Confirm the change works and has been reviewed before it leaves this machine.
 ## What to do
 
 1. If the tree changed since the last passing test run, run the test command again, exactly as listed, by itself, from the repository root.
-2. Get a code review of the whole change.
-3. Record it with `aos_evidence_record`, kind `review`, with the reviewer's honest status and feedback. If the review asks for changes, fix them, re-test, and review again.
-4. Any edit after the review needs a new review.
+2. Run `pqc-scan --gate` the same way. It fails only on fix-now cryptography this change adds, not on what the repository already had. If it fails, fix each finding it lists and run it again, or stop and ask the human. Never edit `pqc/triage.json` to get past it: accepting a risk or calling a finding a false positive is the human's decision.
+3. Get a code review of the whole change.
+4. Record it with `aos_evidence_record`, kind `review`, with the reviewer's honest status and feedback. If the review asks for changes, fix them, re-test, and review again.
+5. Any edit after the review needs a new test run, scan, and review.
 
 ## Skills
 

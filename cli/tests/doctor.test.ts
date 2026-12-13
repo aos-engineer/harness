@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendEvents, cancelRun, humanActor, projector, runPaths } from "@aos-harness/kernel";
 import type { RunLocation } from "@aos-harness/kernel";
@@ -48,6 +48,7 @@ describe("aos doctor", () => {
     expect(io.stdout).not.toMatch(/^(WARN|FAIL)/m);
     expect(io.stdout).toMatch(/^OK +bun /m);
     expect(io.stdout).toMatch(/^OK +git /m);
+    expect(io.stdout).toMatch(/^OK +python3 3\.\d+/m);
     expect(io.stdout).toContain(`feature-delivery@${PACK.version}`);
     expect(io.stdout).toContain(`run ${loc.run}`);
   });
@@ -193,6 +194,31 @@ describe("aos doctor", () => {
     const io = doctor({ env: { AOS_DOCTOR_CLAUDE_VERSION: "" } });
     expect(await doctorCommand(io)).toBe(0);
     expect(io.stdout).toMatch(/^WARN .*Claude Code/m);
+  });
+
+  // A PATH of one directory: git, which other checks need, plus whatever the test puts beside it.
+  function pathWith(files: Record<string, string>): string {
+    const dir = tmpDir("aos-path-");
+    const git = Bun.which("git");
+    if (git === null) throw new Error("git is not on PATH");
+    symlinkSync(git, join(dir, "git"));
+    for (const [name, body] of Object.entries(files)) {
+      writeFileSync(join(dir, name), body);
+      chmodSync(join(dir, name), 0o755);
+    }
+    return dir;
+  }
+
+  test("python3 not found is a WARN that names the gate needing it", async () => {
+    const io = doctor({ env: { PATH: pathWith({}) } });
+    expect(await doctorCommand(io)).toBe(0);
+    expect(io.stdout).toMatch(/^WARN python3 was not found\. Fix: install Python 3\.9 or newer; .*pqc-scan/m);
+  });
+
+  test("python3 older than 3.9 is a WARN", async () => {
+    const io = doctor({ env: { PATH: pathWith({ python3: "#!/bin/sh\necho 'Python 3.8.10'\n" }) } });
+    expect(await doctorCommand(io)).toBe(0);
+    expect(io.stdout).toMatch(/^WARN python3 3\.8\.10 is older than 3\.9/m);
   });
 
   test("a bound skill that is not installed is a WARN naming the fallback", async () => {
