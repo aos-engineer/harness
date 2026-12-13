@@ -114,7 +114,7 @@ const ORACLE = "kernel/tests/\npackage.json#/scripts/test\n";
 
 function frozenScenarios(ctx: OpContext, runId: string, repo: string, session: string, env: NodeJS.ProcessEnv, test: Record<string, unknown>): Scenario[] {
   writeFileSync(join(repo, "aos-oracle.txt"), ORACLE);
-  const observe = () => spawnSync(process.execPath, [BIN, "post-tool-use"], { cwd: repo, env, input: payload(repo, session, "PostToolUse", test), encoding: "utf8" });
+  const observe = (tool = test) => spawnSync(process.execPath, [BIN, "post-tool-use"], { cwd: repo, env, input: payload(repo, session, "PostToolUse", tool), encoding: "utf8" });
   const advance = (to: string) => {
     const r = stageAdvance(ctx, { runId });
     if (!r.advanced || r.stage !== to) throw new Error(`the run did not reach ${to}: ${r.message ?? r.stage}`);
@@ -125,6 +125,12 @@ function frozenScenarios(ctx: OpContext, runId: string, repo: string, session: s
   observe();
   advance("verify");
   observe();
+  // Supply the reference pack's other required verification event in the disposable session.
+  observe({
+    tool_name: "Bash",
+    tool_input: { command: "pqc-scan --gate", description: "Check cryptography" },
+    tool_response: { stdout: "pqc-scan gate: PASS\n", stderr: "", interrupted: false, isImage: false },
+  });
   evidenceRecord(ctx, { runId, kind: "review", status: "approved", feedback: "Benchmark review.", reviewer: "bench" });
 
   const frozen = { tool_name: "Write", tool_input: { file_path: join(repo, "kernel/tests/helpers.ts"), content: "" } };

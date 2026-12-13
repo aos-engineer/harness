@@ -1,7 +1,7 @@
 // Runs the real hook entry point as Claude Code does: a child process, the payload on stdin, the event as
 // its argument, and JSON (or nothing) on stdout.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { at, bound, review, startRun, state, testRun } from "../../../../kernel/tests/hooks/helpers.ts";
 import { tmpDir, tmpGitRepo } from "../../../../kernel/tests/helpers.ts";
@@ -244,6 +244,10 @@ describe("capture", () => {
       expect(files).toHaveLength(1);
       expect(files[0]).toMatch(/pre-tool-use/);
       expect(readFileSync(join(dir, files[0]!), "utf8")).toBe(raw);
+      if (process.platform !== "win32") {
+        expect(statSync(dir).mode & 0o077).toBe(0);
+        expect(statSync(join(dir, files[0]!)).mode & 0o077).toBe(0);
+      }
     } finally {
       rmSync(join(dir, ".."), { recursive: true, force: true });
     }

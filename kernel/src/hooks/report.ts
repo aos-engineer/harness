@@ -2,13 +2,14 @@
 // hook-errors.log, where `aos doctor` and a human debugging the hook will look.
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { redact } from "../shell/redact.ts";
 import { appendQuietly } from "../store/fs-internal.ts";
 import { aosDir } from "../store/paths.ts";
 
 const MAX_REASON_CHARS = 300;
 const MAX_CAUSES = 5;
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const oneLine = (s: string) => redact(s).replace(/\s+/g, " ").trim();
 
 /** The error's own message on one line, capped: it goes inside a deny reason. */
 export function errorMessage(err: unknown): string {
@@ -21,7 +22,7 @@ export function describeError(err: unknown): string {
   const parts: string[] = [];
   let cur: unknown = err;
   for (let i = 0; i < MAX_CAUSES && cur !== undefined && cur !== null; i++) {
-    parts.push(cur instanceof Error ? `${cur.name}: ${oneLine(cur.message)}` : oneLine(String(cur)));
+    parts.push(cur instanceof Error ? `${oneLine(cur.name)}: ${oneLine(cur.message)}` : oneLine(String(cur)));
     cur = cur instanceof Error ? cur.cause : undefined;
   }
   return parts.join(" <- ");

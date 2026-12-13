@@ -103,21 +103,22 @@ export function parseLines(lines: string[]): EventEnvelope[] {
   });
 }
 
-/** Checks seq contiguity from 1 and that every prev is the hash of the line before it. */
-export function checkLines(lines: string[], from = 0, prevOfFrom: string = GENESIS_PREV): ChainCheck {
+/** Checks seq and prev. A caller replaying the log can reuse the parsed events once the whole check passes. */
+export function checkLines(lines: string[], from = 0, prevOfFrom: string = GENESIS_PREV, events?: EventEnvelope[]): ChainCheck {
   // `from` and `prevOfFrom` check only the lines after an already verified prefix.
   let prev = prevOfFrom;
   for (let i = from; i < lines.length; i++) {
     const want = i + 1;
-    let e: { seq?: unknown; prev?: unknown };
+    let e: EventEnvelope;
     try {
-      e = JSON.parse(lines[i]) as { seq?: unknown; prev?: unknown };
+      e = JSON.parse(lines[i]) as EventEnvelope;
     } catch {
       return { ok: false, badSeq: want, reason: `line ${want} is not valid JSON` };
     }
     if (e === null || typeof e !== "object") return { ok: false, badSeq: want, reason: `line ${want} is not an event` };
     if (e.seq !== want) return { ok: false, badSeq: want, reason: `expected seq ${want}, found ${JSON.stringify(e.seq)}` };
     if (e.prev !== prev) return { ok: false, badSeq: want, reason: `seq ${want} does not chain to the line before it` };
+    events?.push(e);
     prev = sha256Tag(lines[i]);
   }
   return { ok: true, badSeq: null, reason: null };
@@ -154,8 +155,8 @@ export function checkAgainstState(lines: string[], file: StateFile | null): Chai
 }
 
 /** Full chain check: contiguity and prev links, then the snapshot's pin on the end of the log. */
-export function checkChain(lines: string[], file: StateFile | null): ChainCheck {
-  const links = checkLines(lines);
+export function checkChain(lines: string[], file: StateFile | null, events?: EventEnvelope[]): ChainCheck {
+  const links = checkLines(lines, 0, GENESIS_PREV, events);
   return links.ok ? checkAgainstState(lines, file) : links;
 }
 
@@ -233,7 +234,7 @@ export interface AppendGuard {
 export function appendLocked(loc: RunLocation, drafts: EventDraft[], guard: AppendGuard): { events: EventEnvelope[]; lastLine: string | null } {
   const log = runPaths(loc).log;
   refuseSymlinks(loc.root, log);
-  const fd = openSync(log, APPEND_READ_NOFOLLOW, 0o644);
+  const fd = openSync(log, APPEND_READ_NOFOLLOW, 0o600);
   try {
     const sizeAtRead = fstatSync(fd).size;
     const tail = readTail(fd, sizeAtRead);

@@ -42,7 +42,7 @@ export function refuseSymlinks(root: string, target: string): void {
 export function appendQuietly(root: string, file: string, line: string): void {
   try {
     refuseSymlinks(root, file);
-    const fd = openSync(file, APPEND_NOFOLLOW, 0o644);
+    const fd = openSync(file, APPEND_NOFOLLOW, 0o600);
     try {
       writeSync(fd, line);
     } finally {

@@ -8,7 +8,7 @@ This guide covers setting up, testing, and getting a change merged. For how the 
 
 You need:
 
-- [Bun](https://bun.sh) 1.3.11 or later. CI uses 1.4.0.
+- [Bun](https://bun.sh) 1.3.11 or later to run AOS. Use 1.4.5 to rebuild the plugin so the generated files match CI byte for byte.
 - Node 22.18 or later, for the test that loads the kernel under Node. CI uses Node 24.
 - git.
 - Claude Code, to run the plugin against a real session.

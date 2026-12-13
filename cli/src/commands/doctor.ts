@@ -1,6 +1,7 @@
 // aos doctor: checks the toolchain, the pack, and every run's log, and says how to fix what it finds.
 // FAIL means AOS cannot be trusted to enforce anything until it is fixed; WARN means something works in a
 // weaker mode than it should. Probes read the command's environment, so tests can point them at fixtures.
+import "@aos-harness/kernel/ajv-static";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";

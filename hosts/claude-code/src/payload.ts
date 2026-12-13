@@ -3,7 +3,7 @@
 // failure policy instead of acting on a misread payload.
 import { isAbsolute, resolve } from "node:path";
 import type { HookInput, HookTool, ToolKind } from "@aos-harness/kernel";
-import { PayloadError } from "@aos-harness/kernel";
+import { PayloadError } from "@aos-harness/kernel/hooks";
 import { HOOK_EVENT, type ClaudeEventName } from "./events.ts";
 
 type Obj = Record<string, unknown>;

@@ -90,7 +90,19 @@ The [feature-delivery pack README](../../packs/feature-delivery/README.md) has t
 
 An allowed tool call prints nothing, so your own permission prompts still apply: AOS never approves a tool call on your behalf. Hook errors go to `.aos/hook-errors.log`, which `aos doctor` reports.
 
-Each hook is a new Bun process. Timing the shipped bundle on an Apple Silicon laptop with Bun 1.4.0 (100 runs per scenario), the PreToolUse guards measure a median of about 50 ms and a p95 of 54 to 60 ms, of which about 45 ms is starting Bun and loading the bundle. A PostToolUse that records a test run also fingerprints the working tree: on a clone of this repository (510 tracked files) it measured a median of 107 ms and a p95 of 123 ms, which misses the 100 ms target, and that cost grows with the size of the working tree. It runs once, after the test command has finished. A `git push` or `gh pr create` in a stage where the oracle is frozen evaluates its gate on the spot, which fingerprints the tree and re-hashes the oracle, and a test run recorded there is stamped with the oracle's digest. With this repository's 73 test files as the oracle (Bun 1.4.4, two rounds of 40 runs each), that push measured a median of about 104 ms against about 89 ms for the same push in a run that freezes nothing (load average 11 to 14), and a recorded test run measured 14 to 15 ms more at the median than the same run before the freeze (load average above 20). The re-hash costs about 14 ms, and only those calls pay it. Measure your own machine and repository with `bun run scripts/bench-hook.ts --bundle`.
+Each hook starts a new Bun process. The table shows one local run of `bun run scripts/bench-hook.ts --bundle --n 40` on Apple Silicon with Bun 1.4.5, 522 tracked files and 75 test files in the oracle. All seven scenarios produced the expected decisions with no hook errors.
+
+| Hook | Median | p95 |
+|---|---:|---:|
+| Unbound Bash pass-through | 22.3 ms | 24.8 ms |
+| In-scope write | 23.2 ms | 25.8 ms |
+| Bound Bash `ls` | 24.0 ms | 25.3 ms |
+| Record a test run | 68.1 ms | 85.1 ms |
+| Block a write to a frozen test | 29.8 ms | 38.5 ms |
+| Check a push against frozen tests | 86.8 ms | 93.9 ms |
+| Record a test run with frozen tests | 87.3 ms | 139.4 ms |
+
+The last scenario exceeded the 100 ms p95 target. Recording test results fingerprints the working tree. Once the oracle is frozen, test runs and pushes that evaluate the gate also re-hash the files in the oracle. These timings vary with repository size and machine load.
 
 ## What AOS does not defend
 

@@ -117,7 +117,7 @@ function breakStale(lockPath: string, judged: Holder, staleMs: number): boolean 
 function tryCreate(lockPath: string, body: LockBody): boolean {
   let fd: number;
   try {
-    fd = openSync(lockPath, "wx");
+    fd = openSync(lockPath, "wx", 0o600);
   } catch (e) {
     if (errCode(e) === "EEXIST") return false;
     throw e;

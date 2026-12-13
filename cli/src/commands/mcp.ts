@@ -1,4 +1,5 @@
 // `aos mcp`: the AOS tools over stdio, for hosts that register the CLI as an MCP server.
+import "@aos-harness/kernel/ajv-static";
 import { serveStdio } from "@aos-harness/kernel/mcp";
 import type { CommandFn } from "../io.ts";
 import { defaultPackDir } from "../pack-path.ts";

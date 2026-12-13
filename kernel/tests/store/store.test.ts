@@ -183,6 +183,32 @@ describe("a run with two events", () => {
     expect(logSize()).toBe(before);
   });
 
+  test("an edit before the lock is caught even when the last line stays intact", () => {
+    const racing: Projector = {
+      apply(prev, event) {
+        if (event.seq === 2) mutateLine(loc, 0);
+        return testProjector.apply(prev, event);
+      },
+    };
+    expect(() => appendEvents(loc, [worktreeDraft(1)], racing)).toThrow(ChainError);
+    expect(readLog(loc).events).toHaveLength(2);
+    expect(stateOnDisk().seq).toBe(2);
+  });
+
+  test("no event is projected before the entire chain and snapshot pin are checked", () => {
+    mutateLine(loc, -1);
+    let applied = 0;
+    const counting: Projector = {
+      apply(prev, event) {
+        applied++;
+        return testProjector.apply(prev, event);
+      },
+    };
+    expect(() => loadState(loc, counting)).toThrow(ChainError);
+    expect(verifyChain(loc, counting).ok).toBe(false);
+    expect(applied).toBe(0);
+  });
+
   test("appendEvents will not absorb an edited last line", () => {
     mutateLine(loc, -1);
     const before = logSize();

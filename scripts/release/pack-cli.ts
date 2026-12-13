@@ -24,10 +24,12 @@ mkdirSync(out, { recursive: true });
 const result = await Bun.build({
   entrypoints: [join(ROOT, "cli/src/index.ts")],
   outdir: join(out, "dist"),
-  naming: "aos.js",
+  // Keep the lazy command imports. Help and status should never pay for the MCP SDK or Ajv.
+  naming: { entry: "aos.js", chunk: "[name]-[hash].js" },
+  splitting: true,
   target: "bun",
   format: "esm",
-  minify: { whitespace: true, syntax: true, identifiers: false },
+  minify: true,
   sourcemap: "none",
 });
 if (!result.success) {

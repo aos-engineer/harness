@@ -28,8 +28,8 @@ async function build(outRoot: string): Promise<void> {
       naming: `${name}.js`,
       target: "bun",
       format: "esm",
-      // Whitespace and syntax only: identifiers stay readable, so stack traces in hook-errors.log make sense.
-      minify: { whitespace: true, syntax: true, identifiers: false },
+      // Keep hook names readable for diagnostics. Most of the MCP bundle is third-party code.
+      minify: { whitespace: true, syntax: true, identifiers: name === "aos-mcp" },
       sourcemap: "none",
     });
     if (!result.success) {

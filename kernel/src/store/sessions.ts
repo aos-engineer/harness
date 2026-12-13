@@ -57,10 +57,10 @@ export function bindSession(root: string, host: string, session: string, run: st
   const dir = sessionsDir(binding.root);
   const file = join(dir, sessionFileName(host, session));
   refuseSymlinks(binding.root, file);
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
-    writeFileSync(tmp, JSON.stringify(binding), { flag: "wx" });
+    writeFileSync(tmp, JSON.stringify(binding), { flag: "wx", mode: 0o600 });
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });
@@ -98,6 +98,7 @@ export function findBinding(cwd: string, host: string, session: string): Binding
 // bindings removed
 export function unbindRun(root: string, run: string): number {
   const dir = sessionsDir(resolve(root));
+  refuseSymlinks(root, dir);
   let names: string[];
   try {
     names = readdirSync(dir);

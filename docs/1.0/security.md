@@ -49,6 +49,12 @@ A kernel error in a hook, and a payload failure where `.aos/` exists, is appende
 - **The iteration budget is not a cap on work.** When it runs out, the Stop hook lets the agent stop; it does not block further tool calls.
 - **Deploy patterns are a list.** The reference pack names common deploy commands. A deploy through a tool it does not name is not recognized as one.
 
+## Local file privacy
+
+On POSIX systems, AOS requests owner-only permissions for new run directories, records, artifacts, session bindings and hook error logs. Existing directories and logs keep their permissions. Hook errors use the same best-effort redaction as command evidence before AOS displays or logs them.
+
+Setting `AOS_HOOK_CAPTURE_DIR` saves **raw** hook input for debugging. These files can include source code and credentials. Keep captures private and remove them when debugging is done.
+
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through GitHub's private vulnerability reporting for this repository: open [Report a vulnerability](https://github.com/aos-engineer/harness/security/advisories/new) on the repository's Security tab. Please do not open a public issue for a vulnerability.

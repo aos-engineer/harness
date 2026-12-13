@@ -16,13 +16,13 @@ export function writeArtifact(loc: RunLocation, content: string | Uint8Array): s
   if (!existsSync(paths.dir)) throw new RunNotFoundError(`no run ${loc.run} under ${loc.root}`);
   const hex = sha256Hex(content);
   const file = join(paths.artifacts, hex);
+  refuseSymlinks(loc.root, file);
   if (existsSync(file)) return "sha256:" + hex;
 
-  refuseSymlinks(loc.root, file);
-  const created = mkdirSync(paths.artifacts, { recursive: true });
+  const created = mkdirSync(paths.artifacts, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
-    const fd = openSync(tmp, "wx");
+    const fd = openSync(tmp, "wx", 0o600);
     try {
       const buf = typeof content === "string" ? Buffer.from(content) : content;
       let off = 0;

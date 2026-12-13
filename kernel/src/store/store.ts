@@ -10,7 +10,7 @@ import { sha256Tag } from "../util/hash.ts";
 import { withLock } from "./lock.ts";
 import { aosDir, runPaths } from "./paths.ts";
 import { appendQuietly, errCode, fsyncDir, refuseSymlinks } from "./fs-internal.ts";
-import { appendLocked, checkAgainstState, checkChain, checkLines, parseLines, readLogBytes, readStateFile, scanLog } from "./log-internal.ts";
+import { appendLocked, checkAgainstState, checkChain, checkLines, readLogBytes, readStateFile, scanLog } from "./log-internal.ts";
 
 function project(projector: Projector, base: RunState | null, events: EventEnvelope[]): RunState | null {
   let state = base;
@@ -24,9 +24,10 @@ function project(projector: Projector, base: RunState | null, events: EventEnvel
  */
 function rebuild(loc: RunLocation, projector: Projector, file: StateFile | null): { state: RunState | null; lines: string[] } {
   const { lines } = scanLog(readLogBytes(loc));
-  const check = checkChain(lines, file);
+  const events: EventEnvelope[] = [];
+  const check = checkChain(lines, file, events);
   if (!check.ok) throw new ChainError(`run ${loc.run}: ${check.reason}`, check.badSeq);
-  return { state: project(projector, null, parseLines(lines)), lines };
+  return { state: project(projector, null, events), lines };
 }
 
 // Best effort, in the same line format the hooks use, so `aos doctor` surfaces it with theirs.
@@ -41,7 +42,7 @@ function writeStateFile(loc: RunLocation, body: string): void {
   const tmp = `${path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     // "wx" refuses a planted file or symlink at the temporary name; the rename replaces a link at `path`.
-    writeFileSync(tmp, body, { flag: "wx" });
+    writeFileSync(tmp, body, { flag: "wx", mode: 0o600 });
     renameSync(tmp, path);
     fsyncDir(dirname(path));
   } catch (e) {
@@ -70,9 +71,9 @@ function syncNewEntries(dir: string, firstCreated: string | undefined): void {
 export function createRun(loc: RunLocation, started: EventDraft<"run.started">, projector: Projector): StateFile {
   const paths = runPaths(loc);
   refuseSymlinks(loc.root, paths.dir);
-  const firstCreated = mkdirSync(dirname(paths.dir), { recursive: true });
+  const firstCreated = mkdirSync(dirname(paths.dir), { recursive: true, mode: 0o700 });
   try {
-    mkdirSync(paths.dir);
+    mkdirSync(paths.dir, { mode: 0o700 });
   } catch (e) {
     if (errCode(e) === "EEXIST") throw new OpError("refused", `run ${loc.run} already exists`, { cause: e });
     throw e;
@@ -92,8 +93,7 @@ export function createRun(loc: RunLocation, started: EventDraft<"run.started">, 
 
 /**
  * Appends drafts under the run's lock and updates the snapshot. The batch is projected before it is written,
- * so an event the projector rejects never reaches the log. The snapshot is trusted as the starting point
- * only when it pins the current end of the log; otherwise the full log is verified and replayed.
+ * so an event the projector rejects never reaches the log. Only verified log events supply the state.
  */
 export interface AppendOptions {
   /**
@@ -146,7 +146,7 @@ export function appendEvents(loc: RunLocation, drafts: EventDraft[], projector: 
 interface Replay { state: RunState | null; seq: number; head: string; prefix: string }
 
 function prefixDigest(lines: string[], seq: number): string {
-  return sha256Tag(lines.slice(0, seq).join("\n"));
+  return sha256Tag((seq === lines.length ? lines : lines.slice(0, seq)).join("\n"));
 }
 
 // The last state this process verified from each run's log, per projector, so a long-lived writer (the
@@ -169,8 +169,10 @@ function replayUnlocked(loc: RunLocation, projector: Projector): Replay | null {
       const { lines } = scanLog(readLogBytes(loc));
       // Every line it covered is unchanged: chain-check and apply only the lines after it. Any edit to an
       // earlier line changes the digest and falls through to a full replay, which reports it.
-      if (lines.length >= known.seq && prefixDigest(lines, known.seq) === known.prefix && checkLines(lines, known.seq, known.head).ok) {
-        const state = project(projector, known.state, parseLines(lines.slice(known.seq)));
+      const events: EventEnvelope[] = [];
+      if (lines.length >= known.seq && prefixDigest(lines, known.seq) === known.prefix && checkLines(lines, known.seq, known.head, events).ok) {
+        if (events.length === 0) return known;
+        const state = project(projector, known.state, events);
         return remember(loc, projector, { state, seq: lines.length, head: sha256Tag(lines[lines.length - 1]), prefix: prefixDigest(lines, lines.length) });
       }
     }
@@ -184,18 +186,19 @@ function replayUnlocked(loc: RunLocation, projector: Projector): Replay | null {
 
 /**
  * The state at `lastSeq`, the log's end as the lock holder sees it. When `before` is a prefix of the
- * current log (same line at its seq), only the lines after it are chain-checked and applied; otherwise the
+ * current log (same digest of all covered lines), only the lines after it are chain-checked and applied; otherwise the
  * whole log is replayed. The snapshot's pin on the end of the log is checked either way, since that is what
  * catches an edited last event.
  */
 function catchUp(loc: RunLocation, projector: Projector, before: Replay | null, snapshot: StateFile | null, lastSeq: number): RunState | null {
   if (before === null || before.seq > lastSeq) return rebuild(loc, projector, snapshot).state;
   const { lines } = scanLog(readLogBytes(loc));
-  if (lines.length !== lastSeq || sha256Tag(lines[before.seq - 1]) !== before.head) return rebuild(loc, projector, snapshot).state;
-  const links = checkLines(lines, before.seq, before.head);
+  if (lines.length !== lastSeq || prefixDigest(lines, before.seq) !== before.prefix) return rebuild(loc, projector, snapshot).state;
+  const events: EventEnvelope[] = [];
+  const links = checkLines(lines, before.seq, before.head, events);
   const check = links.ok ? checkAgainstState(lines, snapshot) : links;
   if (!check.ok) throw new ChainError(`run ${loc.run}: ${check.reason}`, check.badSeq);
-  return project(projector, before.state, parseLines(lines.slice(before.seq)));
+  return project(projector, before.state, events);
 }
 
 /**

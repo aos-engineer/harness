@@ -46,7 +46,7 @@ export function bindOnRunStart(input: HookInput, projectDir: string | null): Hoo
  */
 function candidateRoots(dirs: string[]): string[] {
   const roots: string[] = [];
-  for (const dir of dirs) {
+  for (const dir of new Set(dirs)) {
     const root = gitRoot(dir) ?? physicalPath(dir);
     if (!roots.includes(root)) roots.push(root);
   }

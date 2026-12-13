@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { logHookError } from "../../src/hooks/report.ts";
 import { writeArtifact } from "../../src/store/artifacts.ts";
 import { aosDir, runPaths } from "../../src/store/paths.ts";
-import { bindSession } from "../../src/store/sessions.ts";
+import { bindSession, sessionFileName, unbindRun } from "../../src/store/sessions.ts";
 import { appendEvents, createRun } from "../../src/store/store.ts";
 import type { RunLocation } from "../../src/types.ts";
 import { UnsafePathError } from "../../src/util/errors.ts";
@@ -76,6 +76,25 @@ describe("writes under .aos refuse symlinks", () => {
     expect(() => bindSession(root, "claude-code", "s1", loc.run)).toThrow(UnsafePathError);
   });
 
+  test("unbinding refuses a linked sessions directory and preserves its bindings", () => {
+    bindSession(root, "test", "s1", loc.run);
+    const dir = join(aosDir(root), "sessions");
+    const moved = join(outside, "sessions");
+    renameSync(dir, moved);
+    symlinkSync(moved, dir);
+    expect(() => unbindRun(root, loc.run)).toThrow(UnsafePathError);
+    expect(JSON.parse(readFileSync(join(moved, sessionFileName("test", "s1")), "utf8")).run).toBe(loc.run);
+  });
+
+  test("an existing artifact link cannot stand in for a stored artifact", () => {
+    createRun(loc, startedDraft(), testProjector);
+    const id = writeArtifact(loc, "bytes");
+    const file = join(runPaths(loc).artifacts, id.slice("sha256:".length));
+    rmSync(file);
+    symlinkSync(victim(), file);
+    expect(() => writeArtifact(loc, "bytes")).toThrow(UnsafePathError);
+  });
+
   test("a hook-errors.log replaced by a link is never appended to", () => {
     mkdirSync(aosDir(root));
     const target = victim();
@@ -90,4 +109,17 @@ describe("writes under .aos refuse symlinks", () => {
     expect(writeArtifact(loc, "bytes")).toStartWith("sha256:");
     expect(bindSession(root, "claude-code", "s1", loc.run).run).toBe(loc.run);
   });
+});
+
+test.skipIf(process.platform === "win32")("new run data and session bindings are private to the owner", () => {
+  createRun(loc, startedDraft(), testProjector);
+  bindSession(root, "test", "s1", loc.run);
+  logHookError(root, "pre-tool", new Error("boom"));
+  const id = writeArtifact(loc, "bytes");
+  const p = runPaths(loc);
+  const sessions = join(aosDir(root), "sessions");
+  for (const path of [
+    aosDir(root), p.dir, p.log, p.state, p.artifacts, join(p.artifacts, id.slice("sha256:".length)),
+    sessions, join(sessions, sessionFileName("test", "s1")), join(aosDir(root), "hook-errors.log"),
+  ]) expect(statSync(path).mode & 0o077).toBe(0);
 });

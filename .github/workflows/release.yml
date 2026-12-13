@@ -28,7 +28,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.0"
+          bun-version: "1.4.5"
 
       # No registry-url: it writes an .npmrc that expects a token, and publishing here uses none.
       - name: Setup Node

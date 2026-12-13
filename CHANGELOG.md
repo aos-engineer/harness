@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.0-next.1
+
 ### Breaking
 
 - The reference pack's bounded verify gate also requires a fresh observed `pqc-scan --gate` run that exits 0, so push and pull request creation wait until the change adds no new fix-now (P1) cryptography. Findings the repository already had do not block. Bounded runs now need python3 3.9 or newer, and git, on `PATH`.
@@ -15,6 +17,15 @@
 - Packs can name an oracle manifest (`oracle.manifest`) and freeze it at a stage (`freeze_oracle_at`). An approval requested before the freeze records the oracle it shows; entering the freeze stage pins it; from then on file tools cannot write it and every gate fails while it differs from the pin. The stage before the freeze must have a human gate. Manifest entries are files, directories, or one JSON value (`package.json#/scripts/test`, which also pins `pretest` and `posttest`). Symbolic links, submodules, empty directories, and pointers that pin nothing are reported before the freeze.
 - In a frozen stage, a command run counts only if the whole command was one of its role's commands as listed, run from the repository root, and the oracle matched the pin when it ended. Observed command evidence in a pinned run records both (`exact`, `oracle`), and the observer says at once when a run will not count.
 - New event `oracle.pinned`, and `action.blocked` with action `oracle`.
+
+### Performance
+
+- Hooks load only the kernel modules they use. Most tree fingerprints now take three Git calls. Run replay reuses the events parsed during verification, and the CLI loads commands on demand.
+
+### Security
+
+- Updated the MCP SDK, js-yaml and their locked dependencies. New local run records, session bindings and debugging captures use owner-only permissions on POSIX systems. Hook errors redact credentials before logging or displaying them.
+- An append checks the entire previously verified log prefix again under the lock. Session cleanup refuses linked directories, and artifact reuse refuses symbolic links.
 
 ## 1.0.0-next.0 (2026-10-19)
 

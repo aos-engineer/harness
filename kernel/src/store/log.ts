@@ -25,10 +25,11 @@ export function readLog(loc: RunLocation): LogRead {
 export function verifyChain(loc: RunLocation, projector?: Projector): ChainReport {
   const file = readStateFile(runPaths(loc).state);
   const { lines, tornBytes } = scanLog(readLogBytes(loc));
-  const check = checkChain(lines, file);
+  const events: EventEnvelope[] | undefined = projector && file ? [] : undefined;
+  const check = checkChain(lines, file, events);
   // Torn bytes are crash damage, not tampering, so they leave `ok` alone; they are still worth reporting.
   const torn = tornBytes > 0 ? `the log ends in ${tornBytes} torn bytes, which the next append saves as an artifact and drops` : null;
-  const drift = check.ok && projector !== undefined && file !== null && !snapshotMatches(lines, file, projector)
+  const drift = check.ok && events && projector && file && !snapshotMatches(events, file, projector)
     ? "state.json does not match what the log replays to (it was edited, or written by another AOS version); AOS ignores its contents and the next append rewrites it"
     : null;
   const reason = [check.reason, drift, torn].filter((r) => r !== null).join("; ") || null;
@@ -36,9 +37,9 @@ export function verifyChain(loc: RunLocation, projector?: Projector): ChainRepor
 }
 
 /** Whether the snapshot's state is what the log's first `file.seq` events replay to. */
-function snapshotMatches(lines: string[], file: StateFile, projector: Projector): boolean {
+function snapshotMatches(events: EventEnvelope[], file: StateFile, projector: Projector): boolean {
   let state: RunState | null = null;
-  for (const e of parseLines(lines.slice(0, file.seq))) state = projector.apply(state, e);
+  for (const e of events.slice(0, file.seq)) state = projector.apply(state, e);
   // Through JSON, as the snapshot was: undefined fields drop out the same way.
   return sameJson(JSON.parse(JSON.stringify(state)), file.state);
 }
