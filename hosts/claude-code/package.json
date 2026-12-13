@@ -6,6 +6,6 @@
   "type": "module",
   "dependencies": {
     "@aos-harness/kernel": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.29.0"
+    "@modelcontextprotocol/sdk": "^1.32.2"
   }
 }
