@@ -136,9 +136,9 @@ function frozenScenarios(ctx: OpContext, runId: string, repo: string, session: s
   const frozen = { tool_name: "Write", tool_input: { file_path: join(repo, "kernel/tests/helpers.ts"), content: "" } };
   const push = { tool_name: "Bash", tool_input: { command: "git push", description: "Push the branch" } };
   return [
-    { name: "5. frozen PreToolUse Write to an oracle file", argv: [BIN, "pre-tool-use"], stdin: payload(repo, session, "PreToolUse", frozen), expect: denies("part of the oracle frozen") },
-    { name: "6. frozen PreToolUse Bash git push (oracle re-hash)", argv: [BIN, "pre-tool-use"], stdin: payload(repo, session, "PreToolUse", push), expect: SILENT_ALLOW },
-    { name: "7. frozen PostToolUse Bash bun test (fingerprint, oracle)", argv: [BIN, "post-tool-use"], stdin: payload(repo, session, "PostToolUse", test), expect: SILENT_ALLOW },
+    { name: "6. frozen PreToolUse Write to an oracle file", argv: [BIN, "pre-tool-use"], stdin: payload(repo, session, "PreToolUse", frozen), expect: denies("part of the oracle frozen") },
+    { name: "7. frozen PreToolUse Bash git push (oracle re-hash)", argv: [BIN, "pre-tool-use"], stdin: payload(repo, session, "PreToolUse", push), expect: SILENT_ALLOW },
+    { name: "8. frozen PostToolUse Bash bun test (fingerprint, oracle)", argv: [BIN, "post-tool-use"], stdin: payload(repo, session, "PostToolUse", test), expect: SILENT_ALLOW },
   ];
 }
 
@@ -173,7 +173,8 @@ function main(): void {
       { name: "1. unbound pass-through (PreToolUse Bash ls)", argv: [BIN, "pre-tool-use"], stdin: payload(repo, unbound, "PreToolUse", ls), expect: SILENT_ALLOW },
       { name: "2. bound PreToolUse Write in scope", argv: [BIN, "pre-tool-use"], stdin: payload(repo, bound, "PreToolUse", write), expect: SILENT_ALLOW },
       { name: "3. bound PreToolUse Bash ls", argv: [BIN, "pre-tool-use"], stdin: payload(repo, bound, "PreToolUse", ls), expect: SILENT_ALLOW },
-      { name: "4. bound PostToolUse Bash bun test (fingerprint)", argv: [BIN, "post-tool-use"], stdin: payload(repo, bound, "PostToolUse", test), expect: SILENT_ALLOW },
+      { name: "4. bound PreToolUse Bash bun test (fingerprint)", argv: [BIN, "pre-tool-use"], stdin: payload(repo, bound, "PreToolUse", test), expect: SILENT_ALLOW },
+      { name: "5. bound PostToolUse Bash bun test (fingerprint)", argv: [BIN, "post-tool-use"], stdin: payload(repo, bound, "PostToolUse", test), expect: SILENT_ALLOW },
     ];
 
     const env = childEnv(repo);

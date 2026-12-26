@@ -98,6 +98,7 @@ The process always exits 0 and speaks only through JSON on stdout, because Claud
 | Handler | What it does |
 |---|---|
 | `guard.ts` (PreToolUse) | For file tools: refuses `.aos/`, then checks the stage's write scope. For Bash: refuses human-only `aos` commands, refuses commands that name `.aos/`, then matches the pack's actions and applies the tier's policy. Each deny appends `action.blocked`; each allowed guarded action appends `action.allowed`. |
+| `observe.ts`, `observeStart` (PreToolUse, once the guard allows) | An unmasked Bash command that matches a role appends `command.started` with the host's call id and the tree fingerprint, so its evidence can be compared with the tree it started on. |
 | `observe.ts` (PostToolUse, PostToolUseFailure) | Bash commands that match a role become observed command evidence with a redacted output tail and an output digest; file writes become `worktree.changed`; Skill calls become observed skill evidence. It runs on completed runs too, so a test run after completion can still block or re-open a push. |
 | `stop.ts` (Stop) | The retry loop: blocks the stop while the agent has gaps it can close, keyed on the prompt id and the gap set, of which only the last is remembered, so the same gaps are never nudged twice in a row within a prompt; it charges the iteration budget, which caps the total. |
 | `session-start.ts` (SessionStart) | Re-injects a capped run summary whenever a bound session starts, which in practice means resume and compaction, so compaction never loses the run. After startup, `/clear`, or a fork the session id is new, so the session is unbound and gets the unbound notice instead (`unbound.ts`). |
@@ -188,7 +189,7 @@ The snapshot is a convenience copy that no decision reads. A failed snapshot wri
 `evaluateGate(state, stage, tree)` in [`kernel/src/gates/evaluate.ts`](../../kernel/src/gates/evaluate.ts) is a pure function. For the stage's gate it collects gaps, each with a kind (`missing`, `stale`, `failed`), who can close it (`agent` or `human`), a requirement label, and the text handed straight to the agent:
 
 1. A stage the run has not reached gets a gap, so an action policy that waits on a later gate (push after verify) can never pass early on evidence alone.
-2. Each requirement selects evidence of its kind at or above its provenance; with `fresh`, only evidence at the current tree fingerprint counts. The newest candidate decides: a masked command run is missing, a non-zero exit is failed, a review whose status is not `approved` is failed.
+2. Each requirement selects evidence of its kind at or above its provenance; with `fresh`, only evidence at the current tree fingerprint counts, and a command run counts only if no agent edit overlapped it (`overlapped`). That is asked at the gate because the hook that logs an edit can finish after the one that logs the run. The newest candidate decides: a masked command run is missing, a non-zero exit is failed, a review whose status is not `approved` is failed.
 3. With `tasks: all`, every open task in the stage is a gap.
 4. A human gate looks only at the latest approval request made since the stage was entered, and only at a decision whose actor is a human. A decision logged by any other actor counts as no decision.
 

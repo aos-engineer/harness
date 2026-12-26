@@ -1,6 +1,7 @@
 // PostToolUse and PostToolUseFailure: the only place observed evidence comes from. Role-matched commands
 // become command evidence, file writes become worktree changes, and skill calls become skill evidence.
 // It runs on completed runs too, so a test run after completion can still block or re-open a push.
+import { overlapped } from "../gates/evaluate.ts";
 import { matchRole } from "../shell/match.ts";
 import { captureOutput, redact } from "../shell/redact.ts";
 import type { CommandEvidence, Evidence, HookDecision, HookTool, SkillEvidence } from "../types.ts";
@@ -11,6 +12,19 @@ import { rootRelative } from "./paths.ts";
 const MASKED_TEXT = "AOS: this test run's exit status was hidden by a pipe or chain, so it does not count as evidence. Re-run the test command on its own.";
 const NO_EXIT_CODE_TEXT =
   "AOS: this test run produced no exit code (it was backgrounded, interrupted, or timed out), so it does not count. Run the test command in the foreground on its own.";
+
+/**
+ * Before an allowed command runs. A code mode script can edit files while a test command is still running, so
+ * the tree a role's command starts on is logged, and its evidence is compared with it at the end. A masked run
+ * never counts, and a call the host gives no id cannot be matched to its end.
+ */
+export function observeStart(ctx: HookContext): void {
+  const { call, tool } = ctx.input;
+  if (call === null || tool?.kind !== "bash" || tool.command === null) return;
+  const hit = matchRole(tool.command, ctx.state.pack.roles);
+  if (hit === null || hit.masked) return;
+  ctx.append([{ type: "command.started", actor: ctx.actor, data: { call, role: hit.role, fingerprint: ctx.tree().fingerprint } }]);
+}
 
 export function observe(ctx: HookContext): HookDecision {
   const tool = ctx.input.tool;
@@ -45,10 +59,22 @@ function observeCommand(ctx: HookContext, tool: HookTool): HookDecision {
     // A pipe or chain reports some other command's status, so a masked run never carries one.
     exitCode: hit.masked ? null : exitCode,
     ...captureOutput(result?.output ?? ""),
+    ...sinceStart(ctx),
   };
   const stamp = frozen(ctx, hit.exact);
   record(ctx, { ...evidence, ...stamp });
-  return allow(hit.masked ? MASKED_TEXT : uncountedText(ctx, hit.role, stamp));
+  if (hit.masked) return allow(MASKED_TEXT);
+  return allow(uncountedText(ctx, hit.role, stamp) ?? (overlapped(ctx.state, evidence) ? overlappedText(hit.role) : null));
+}
+
+const overlappedText = (role: string) =>
+  `AOS: files were edited while this "${role}" run was in progress, so it does not count. Wait for the edits to finish, then run it again.`;
+
+function sinceStart(ctx: HookContext): Pick<CommandEvidence, "call" | "moved"> & Partial<Pick<CommandEvidence, "changes">> {
+  const { call } = ctx.input;
+  const start = call === null ? undefined : ctx.state.running?.[call];
+  if (call === null || start === undefined) return {};
+  return ctx.tree().fingerprint === start.fingerprint ? { call } : { call, moved: true, changes: start.changes };
 }
 
 interface Stamp { exact?: boolean; oracle?: string }

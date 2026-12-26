@@ -128,6 +128,7 @@ export function normalize(event: ClaudeEventName, raw: unknown): HookInput {
     promptId: optionalString(raw.prompt_id),
     cwd,
     agent: optionalString(raw.agent_id),
+    call: isToolEvent ? optionalString(raw.tool_use_id) : null,
     tool,
     result: resultOf(event, raw, tool),
     source: optionalString(raw.source),
