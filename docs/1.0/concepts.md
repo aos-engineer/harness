@@ -110,7 +110,11 @@ Outside git, the fingerprint is a counter of file-tool edits (`counter:<n>`). It
 
 A stale gap counts file-tool edits since the evidence, "plus any shell changes", because shell changes are visible to the fingerprint but not countable.
 
-Test evidence is fingerprinted when the test command finishes. An edit that lands while the tests run, for example from a parallel agent, is not distinguished from the tree the tests saw.
+Test evidence is fingerprinted when the test command finishes, and AOS also logs the tree the command started on. If the tree moved in between and a file-tool edit was logged since the start, the run counts for neither tree: it shows up as stale, and the agent is told when the run ends. That happens when a [code mode](#code-mode) script or a parallel agent edits while tests run. A tree that moved with no such edit is the tests' own output, such as a snapshot, and the run still counts. Changes from a shell command, or from you in your own editor, while tests run are not told apart from that output.
+
+### Code mode
+
+Some hosts let the agent run tool calls from a script: Claude Code's Code Mode and Pi's codemode, for example. AOS has no code mode of its own and works inside the host's. In Claude Code every call a script makes reaches the hooks under its usual tool name, so write scopes, action policies, test evidence, skill evidence, and run binding work as they do for direct calls. A refusal reaches the script as an error with the reason in it; a notice about a test run reaches the agent after the script ends.
 
 ## Test runs: what counts
 
@@ -217,7 +221,7 @@ Alongside the runs, `.aos/sessions/` holds the session bindings and `.aos/hook-e
 
 Every event carries a sequence number, a timestamp, an actor (`agent`, `hook`, `human`, or `kernel`, with an id such as `mcp:aos_stage_advance` or `claude-code:pre-tool`), a type, its data, and `prev`: the SHA-256 of the previous line. The chain detects an edit, deletion, or truncation that breaks it. It is not signed, so a process that rewrites the whole log consistently, recomputing every hash and the snapshot, is not detected; see [security](security.md).
 
-The event types are `run.started`, `stage.entered`, `run.completed`, `run.cancelled`, `task.added`, `task.completed`, `evidence.recorded`, `gate.evaluated`, `approval.requested`, `approval.granted`, `approval.denied`, `oracle.pinned`, `budget.charged`, `budget.warning`, `budget.exceeded`, `action.blocked`, `action.allowed`, `worktree.changed`, `session.bound`, and `log.repaired`.
+The event types are `run.started`, `stage.entered`, `run.completed`, `run.cancelled`, `task.added`, `task.completed`, `evidence.recorded`, `gate.evaluated`, `approval.requested`, `approval.granted`, `approval.denied`, `oracle.pinned`, `budget.charged`, `budget.warning`, `budget.exceeded`, `action.blocked`, `action.allowed`, `command.started`, `worktree.changed`, `session.bound`, and `log.repaired`.
 
 Run state is a pure fold over these events, so a gate verdict can always be re-derived from the log.
 

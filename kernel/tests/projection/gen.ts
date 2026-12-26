@@ -31,6 +31,7 @@ export function genEvents(seed: number, n: number): EventEnvelope[] {
   const tasks: string[] = [];
   const requests: string[] = [];
   const evidence: string[] = [];
+  const calls: string[] = [];
   let changes = 0;
 
   const gap = (): Gap => ({
@@ -48,7 +49,8 @@ export function genEvents(seed: number, n: number): EventEnvelope[] {
     switch (pick(["command", "artifact", "review", "citation", "skill"] as const)) {
       case "command": {
         const masked = chance(0.2);
-        return { ...base, kind: "command", role: "test", command: "bun test", exitCode: masked ? null : pick([0, 0, 1]), masked, outputSha256: `sha256:${int(1e9)}`, tail: "ok" };
+        const ran = calls.length > 0 && chance(0.5) ? { call: pick(calls), moved: chance(0.3) } : {};
+        return { ...base, kind: "command", role: "test", command: "bun test", exitCode: masked ? null : pick([0, 0, 1]), masked, outputSha256: `sha256:${int(1e9)}`, tail: "ok", ...ran };
       }
       case "artifact": return { ...base, kind: "artifact", path: "docs/specs/health.md", sha256: `sha256:${int(1e9)}` };
       case "review": return { ...base, kind: "review", status: pick(["approved", "rejected", "needs-revision"] as const), feedback: "looks fine", reviewer: "code-reviewer" };
@@ -82,6 +84,7 @@ export function genEvents(seed: number, n: number): EventEnvelope[] {
     () => ({ type: "budget.exceeded", actor: KERNEL, data: { dimension: "iterations", used: 20, limit: 20 } }),
     () => ({ type: "action.blocked", actor: HOOK, data: { action: pick([...ACTIONS, "write", "human-only", "aos-dir"] as const), tool: "Bash", reason: "gate pending" } }),
     () => ({ type: "action.allowed", actor: HOOK, data: { action: pick(ACTIONS), tool: "Bash", gate: chance(0.5) ? "verify" : null } }),
+    () => { const call = `call${calls.length + 1}`; calls.push(call); return { type: "command.started", actor: HOOK, data: { call, role: "test", fingerprint: pick(FINGERPRINTS) } }; },
     () => { changes++; return { type: "worktree.changed", actor: HOOK, data: { path: `src/f${int(5)}.ts`, tool: "Edit" } }; },
     () => ({
       type: "oracle.pinned", actor: AGENT,

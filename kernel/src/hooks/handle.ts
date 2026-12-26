@@ -10,7 +10,7 @@ import { bindOnRunStart } from "./bind.ts";
 import { allow, hookContext } from "./context.ts";
 import { failsafeDecision } from "./failsafe.ts";
 import { guard } from "./guard.ts";
-import { observe } from "./observe.ts";
+import { observe, observeStart } from "./observe.ts";
 import { physicalPath } from "./paths.ts";
 import { logHookError, nearestAosRoot } from "./report.ts";
 import { sessionStart } from "./session-start.ts";
@@ -45,8 +45,11 @@ export function handleHook(input: HookInput, deps: HookDeps = {}): HookDecision 
 
     const ctx = hookContext(input, loc, state, deps);
     switch (input.event) {
-      case "pre-tool":
-        return guard(ctx);
+      case "pre-tool": {
+        const decision = guard(ctx);
+        if (decision.kind === "allow") observeStart(ctx);
+        return decision;
+      }
       case "post-tool":
       case "post-tool-failure":
         return observe(ctx);

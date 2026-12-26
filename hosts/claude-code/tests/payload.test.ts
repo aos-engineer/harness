@@ -211,6 +211,13 @@ describe("normalize: session fields", () => {
     });
   });
 
+  test("a tool call carries its id before and after it runs, and other events carry none", () => {
+    expect(normalize("PreToolUse", { ...fx("pre-tool-use-bash-true"), tool_use_id: "repl_1" }).call).toBe("repl_1");
+    expect(normalize("PostToolUse", { ...fx("post-tool-use-bash-true"), tool_use_id: "repl_1" }).call).toBe("repl_1");
+    expect(normalize("PreToolUse", { ...fx("pre-tool-use-bash-true"), tool_use_id: undefined }).call).toBeNull();
+    expect(normalize("Stop", { ...fx("stop"), tool_use_id: "repl_1" }).call).toBeNull();
+  });
+
   test("subagent payloads carry agent", () => {
     expect(normalize("PreToolUse", fx("pre-tool-use-bash-subagent")).agent).toBe("AGENT-1");
   });

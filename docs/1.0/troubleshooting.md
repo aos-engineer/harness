@@ -70,8 +70,9 @@ AOS will not write through a symlink at `.aos` or anywhere under it, because a l
 
 | Notice | Fix |
 |---|---|
-| `AOS: this test run's exit status was hidden by a pipe or chain, so it does not count as evidence. Re-run the test command on its own.` | Run `bun test`, not `bun test \| tail`, `bun test \|\| true`, `cd app; bun test`, or several commands on separate lines. `&&` before or after is fine: `cd app && bun test`. |
-| `AOS: this test run produced no exit code (it was backgrounded, interrupted, or timed out), so it does not count. Run the test command in the foreground on its own.` | Run it in the foreground and let it finish. |
+| `AOS: this test run's exit status was hidden by a pipe or chain, so it does not count as evidence. Re-run the test command on its own.` | Run `bun test`, not `bun test \| tail`, `bun test \|\| true`, `cd app; bun test`, or several commands on separate lines. `&&` before or after is fine: `cd app && bun test`. In a Claude Code Code Mode script, `.env({...})` puts an `export ...;` in front of the command, which hides the status too. |
+| `AOS: this test run produced no exit code (it was backgrounded, interrupted, or timed out), so it does not count. Run the test command in the foreground on its own.` | Run it in the foreground and let it finish. In a code mode script, drop the timeout option: past it, the command goes to the background. |
+| `AOS: files were edited while this "test" run was in progress, so it does not count. Wait for the edits to finish, then run it again.` | A script or a parallel agent edited files during the run. In a script, `await` the edits first, then the tests. |
 | Gap: `No observed "test" run at the current tree. Run one of: ...` | The command must start with one of the listed prefixes. A test command the pack does not list, such as `npx vitest`, plays no role; add it to the pack's `test` role. |
 | Gap: `The last observed "test" run predates the current tree (...). Re-run it.` | Something changed since the last run. Run the tests again. |
 

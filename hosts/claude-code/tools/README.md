@@ -35,6 +35,8 @@ Send one prompt per turn:
 14. `/compact`
 15. Exit, then `claude --resume` the session once.
 
+Claude Code's Code Mode sends one payload per call a script makes. To capture those, start the session with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` and ask for a script that starts a slow test, edits a file before it ends, and runs commands with `.cwd()`, `.env()`, and `.timeout()`. Code Mode needs an interactive session; `claude -p` starts without it.
+
 To capture an MCP tool payload as well, load the aos plugin alongside with a second `--plugin-dir /path/to/harness/hosts/claude-code` and add a prompt that starts an aos run.
 
 ## 2. Sanitize

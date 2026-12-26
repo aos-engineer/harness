@@ -77,7 +77,7 @@ export function input(p: Partial<HookInput> & { cwd: string }): HookInput {
   const tool = p.tool ?? null;
   const resolved = tool !== null && tool.path !== null && !isAbsolute(tool.path) ? { ...tool, path: resolve(p.cwd, tool.path) } : tool;
   return {
-    host: HOST, event: "pre-tool", session: SESSION, promptId: null, agent: null, result: null, source: null, stopHookActive: false,
+    host: HOST, event: "pre-tool", session: SESSION, promptId: null, agent: null, call: null, result: null, source: null, stopHookActive: false,
     ...p,
     tool: resolved,
   };

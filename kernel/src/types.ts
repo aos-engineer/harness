@@ -47,9 +47,12 @@ export type EvidenceKind = "artifact" | "command" | "review" | "citation" | "ski
 interface EvidenceBase { id: string; provenance: Provenance; fingerprint: string; changes: number; stage: string; agent: string | null }
 // exact and oracle are recorded once a run's oracle is pinned: whether the command was one of the role's
 // commands with nothing added, and the oracle's digest when it ran. A frozen stage counts only runs with both.
+// call and moved are recorded when the host named the call: moved means the tree changed while the command ran,
+// and `changes` then counts from its start, so an edit that overlapped it counts as made since.
 export interface CommandEvidence extends EvidenceBase {
   kind: "command"; role: string; command: string; exitCode: number | null; masked: boolean; outputSha256: string; tail: string;
   exact?: boolean; oracle?: string;
+  call?: string; moved?: boolean;
 }
 export interface ArtifactEvidence extends EvidenceBase { kind: "artifact"; path: string; sha256: string }
 export interface ReviewEvidence extends EvidenceBase { kind: "review"; status: "approved" | "rejected" | "needs-revision"; feedback: string; reviewer: string }
@@ -95,6 +98,7 @@ export interface RunState {
   lastGate: Record<string, GateResult>;
   budget: { iterations: { used: number; limit: number; warned: boolean; exceeded: boolean } };
   changes: number;                                    // count of worktree.changed events
+  running?: Record<string, { fingerprint: string; changes: number }>; // role commands by call id, as they started
   stop: { lastGapKey: string | null };
   sessions: Array<{ host: string; session: string }>;
   startedAt: string; updatedAt: string; seq: number;
@@ -119,6 +123,7 @@ export interface EventDataMap {
   "budget.exceeded": { dimension: "iterations"; used: number; limit: number };
   "action.blocked": { action: ActionName | "write" | "oracle" | "human-only" | "aos-dir"; tool: string; reason: string };
   "action.allowed": { action: ActionName; tool: string; gate: string | null };
+  "command.started": { call: string; role: string; fingerprint: string };
   "worktree.changed": { path: string; tool: string };
   "oracle.pinned": { stage: string; manifest: string; entries: string[]; files: Record<string, string>; digest: string; weak: boolean };
   "session.bound": { host: string; session: string };
@@ -146,6 +151,7 @@ export interface HookTool {
 }
 export interface HookInput {
   host: string; event: HookEvent; session: string; promptId: string | null; cwd: string; agent: string | null;
+  call: string | null;            // the host's id for this tool call, the same before and after it runs
   tool: HookTool | null;
   result: { exitCode: number | null; output: string; raw: unknown } | null;
   source: string | null;          // session-start: startup | resume | clear | compact

@@ -1,0 +1,33 @@
+{
+  "_source": "captured",
+  "session_id": "SESSION",
+  "transcript_path": "/home/user/.claude/projects/-repo/SESSION.jsonl",
+  "cwd": "/repo",
+  "scratchpad_dir": "/private/tmp/claude-501/s/860732178161/scratchpad",
+  "prompt_id": "PROMPT-1",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "bun test ./.worktrees/cm-probe/slow.test.ts",
+    "timeout": 500
+  },
+  "tool_response": {
+    "stdout": "bun test v1.4.5 (a7733435c)\n\n 1 pass\n 0 fail\n 1 expect() calls\nRan 1 test across 1 file. [1.51s]",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false,
+    "backgroundTaskId": "bidvfv4h7",
+    "backgroundOutputPath": "/private/tmp/claude-501/-repo/SESSION/tasks/bidvfv4h7.output"
+  },
+  "tool_use_id": "TOOLU-3",
+  "duration_ms": 1539
+}

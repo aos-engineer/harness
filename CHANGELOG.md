@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- A test run that a file edit overlapped no longer counts. Evidence was fingerprinted only when the command ended, so a run that started on the old code could pass the gate for the new code. Code mode scripts, which can edit while tests run, made that easy to do by accident. The run now shows as stale, and the agent is told when it ends.
+
+### Added
+
+- AOS is checked inside Claude Code's Code Mode: calls a script makes are guarded and observed like direct ones, and contract tests replay payloads captured from such a session. The `/aos:run` skill says how to run tests from a script.
+- New event `command.started`, logged before a command that plays a role runs. Command evidence records the host's call id (`call`) and whether the tree changed during the run (`moved`).
+
 ## 1.0.0-next.1
 
 ### Breaking

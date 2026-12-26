@@ -5,11 +5,11 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendEvents, createRun, findBinding, handleHook, loadPack, projector } from "@aos-harness/kernel";
+import { appendEvents, bindSession, createRun, findBinding, handleHook, loadPack, loadState, projector } from "@aos-harness/kernel";
 import type { Actor, HookInput } from "@aos-harness/kernel";
 import { CLI_EVENTS, type ClaudeEventName } from "../src/events.ts";
 import { normalize } from "../src/payload.ts";
-import { tmpGitRepo } from "../../../kernel/tests/helpers.ts";
+import { tmpGitRepo, writeFile } from "../../../kernel/tests/helpers.ts";
 
 const DIR = join(import.meta.dir, "fixtures", "captured");
 const PACK = join(import.meta.dir, "../../../packs/feature-delivery");
@@ -100,4 +100,39 @@ test("the real aos_run_start response (a plain string) binds the session", () =>
   expect(d.kind === "allow" && d.notice).toContain(run as string);
   expect(findBinding(repo, "claude-code", "SESSION")?.run).toBe(run);
   expect(existsSync(join(repo, ".aos", "hook-errors.log"))).toBe(false);
+});
+
+// Claude Code's code mode (REPL) runs tool calls from a script. These payloads come from such a session.
+describe("tool calls made inside a code mode script", () => {
+  test.each([
+    ["post-tool-use-bash-script-overlap", 0],
+    // The script's .cwd() and .env() reach the hook as a cd or an export in front of the command.
+    ["post-tool-use-failure-bash-script-cwd", 1],
+    ["post-tool-use-bash-script-env", 0],
+    // Past the script's timeout the command goes on in the background, even if it has ended when the hook runs.
+    ["post-tool-use-bash-script-timeout", null],
+  ])("%s -> exit %p", (name, exitCode) => {
+    expect(norm(name).tool?.kind).toBe("bash");
+    expect(norm(name).result?.exitCode).toBe(exitCode);
+  });
+
+  test("a call keeps its id from start to end, so an edit that lands mid-run is caught", () => {
+    const repo = tmpGitRepo();
+    const actor: Actor = { kind: "agent", id: "test", agent: null };
+    const loc = { root: repo, run: "01JZZZZZZZZZZZZZZZZZZZZZZZ" };
+    createRun(loc, { type: "run.started", actor, data: { brief: "b", tier: "bounded", tierReason: "t", root: repo, git: true, host: "claude-code", pack: loadPack(PACK) } }, projector);
+    appendEvents(loc, [{ type: "stage.entered", actor, data: { stage: "build", index: 1 } }], projector);
+    bindSession(repo, "claude-code", "SESSION", loc.run);
+
+    const inRepo = (name: string) => handleHook(normalize(cap(name).hook_event_name as ClaudeEventName, JSON.parse(JSON.stringify(cap(name)).replaceAll("/repo", repo))));
+    inRepo("pre-tool-use-bash-script-overlap");
+    inRepo("pre-tool-use-edit-script-overlap");
+    writeFile(repo, ".worktrees/cm-probe/a.txt", "hello");
+    inRepo("post-tool-use-edit-script-overlap");
+    const d = inRepo("post-tool-use-bash-script-overlap");
+
+    expect(d.kind === "allow" && d.notice).toContain("files were edited while this \"test\" run was in progress");
+    expect(loadState(loc, projector).state.evidence.at(-1)).toMatchObject({ kind: "command", exitCode: 0, moved: true, changes: 0 });
+    expect(existsSync(join(repo, ".aos", "hook-errors.log"))).toBe(false);
+  });
 });

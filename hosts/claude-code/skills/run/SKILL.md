@@ -35,6 +35,8 @@ Never run `aos approve`, `aos run cancel`, or any other human-only AOS command y
 
 Run the test command on its own, never piped, chained, or wrapped: no `| tail`, no `|| true`, no `; echo`. AOS observes that command's exit code, and a hidden exit code does not count as a pass.
 
+If you run tools from a script (code mode), the same holds for the test call inside it. Run it from the repository root with no working-directory, environment, or timeout option, because those change the command AOS sees or send it to the background. Wait for every edit to finish before you start the tests, and edit nothing until they end: a run that an edit overlaps does not count.
+
 ## 5. Reviews
 
 Record every review with `aos_evidence_record` (kind `review`), with the reviewer's honest status and feedback, including when it asks for changes. Record artifacts, citations, and skills the same way when a stage asks for them.

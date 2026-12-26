@@ -2,7 +2,7 @@
 // instruction the agent (or the human) can act on, because hooks hand this text straight to them.
 import { stageDef } from "../projection.ts";
 import { oracleDiff, oracleFreeze } from "../tree/oracle.ts";
-import type { Gap, GapKind, GateResult, GateVerdict, OraclePin, OracleSnapshot, Requirement, RunState, StoredEvidence, TreeState } from "../types.ts";
+import type { Evidence, Gap, GapKind, GateResult, GateVerdict, OraclePin, OracleSnapshot, Requirement, RunState, StoredEvidence, TreeState } from "../types.ts";
 import { PROVENANCE_RANK } from "../types.ts";
 import { TreeError } from "../util/errors.ts";
 
@@ -74,7 +74,7 @@ function checkRequirement(state: RunState, req: Requirement, tree: TreeState, pi
     const last = latest(matching, evidenceSeq)!;
     return gap("missing", last.kind === "command" && last.masked ? maskedText(last.role) : frozenRunText(state, req));
   }
-  const decider = req.fresh ? latest(candidates.filter((ev) => ev.fingerprint === tree.fingerprint), evidenceSeq) : newest;
+  const decider = req.fresh ? latest(candidates.filter((ev) => ev.fingerprint === tree.fingerprint && !overlapped(state, ev)), evidenceSeq) : newest;
   if (decider === null) {
     // The agent's latest run is one the pin set aside. Calling the older one stale would send it back to the
     // same command, so the reason the latest one does not count comes first.
@@ -99,6 +99,14 @@ function checkRequirement(state: RunState, req: Requirement, tree: TreeState, pi
     return gap("failed", `The latest review is "${decider.status}"${detail}. Address it and record a new review.`);
   }
   return null;
+}
+
+// Evidence is fingerprinted when a command ends. If the agent edited files while it ran, the command may have
+// read the old ones, so its result belongs to neither tree. This is asked at the gate, not settled when the run
+// ends, because the hook that logs an edit can finish after the one that logs the run. A tree that moved with
+// no edit logged since the start is the command's own output (a snapshot, a report), and still counts.
+export function overlapped(state: RunState, ev: Evidence): boolean {
+  return ev.kind === "command" && ev.moved === true && state.changes > ev.changes;
 }
 
 function checkApproval(state: RunState, stage: string, tree: TreeState): Gap | null {

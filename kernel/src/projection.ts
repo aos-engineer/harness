@@ -69,8 +69,16 @@ function reduce(state: RunState, e: EventEnvelope): RunState {
       const { task, evidence } = e.data;
       return { ...state, tasks: state.tasks.map((t) => (t.id === task ? { ...t, done: true, evidence: [...evidence] } : t)) };
     }
-    case "evidence.recorded":
-      return { ...state, evidence: [...state.evidence, { ...e.data, seq: e.seq }] };
+    case "command.started": {
+      const { call, fingerprint } = e.data;
+      return { ...state, running: { ...state.running, [call]: { fingerprint, changes: state.changes } } };
+    }
+    case "evidence.recorded": {
+      const evidence = [...state.evidence, { ...e.data, seq: e.seq }];
+      if (e.data.kind !== "command" || e.data.call === undefined || state.running === undefined) return { ...state, evidence };
+      const { [e.data.call]: _ended, ...running } = state.running;
+      return { ...state, evidence, running };
+    }
     case "gate.evaluated":
       return { ...state, lastGate: { ...state.lastGate, [e.data.stage]: { ...e.data, gaps: e.data.gaps.map((g) => ({ ...g })) } } };
     case "approval.requested": {

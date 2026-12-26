@@ -88,21 +88,24 @@ The [feature-delivery pack README](../../packs/feature-delivery/README.md) has t
 | SessionStart | In a bound session, re-injects a short run summary on resume and compaction. After startup, `/clear`, or a fork the session id is new and unbound, so it says instead when a run is active that this session is not bound to. | Says nothing. |
 | Stop | While a gap Claude can close remains, blocks the stop and hands the gaps back. Never blocks while only you can act, and never twice in a row for the same gaps in a prompt. After 20 blocked stops (the pack's iteration budget) it lets Claude stop. | Allows the stop. |
 
+The hooks work the same in Claude Code's [Code Mode](https://code.claude.com/docs/en/code-mode), checked live on 2.1.358: every Bash, file, Skill, and MCP call a script makes fires them under its usual tool name. A script can edit files while its tests run, and AOS does not count such a run. Code Mode refuses a call whose PreToolUse hook times out, so there a timed-out file-edit hook blocks the edit instead of allowing it.
+
 An allowed tool call prints nothing, so your own permission prompts still apply: AOS never approves a tool call on your behalf. Hook errors go to `.aos/hook-errors.log`, which `aos doctor` reports.
 
-Each hook starts a new Bun process. The table shows one local run of `bun run scripts/bench-hook.ts --bundle --n 40` on Apple Silicon with Bun 1.4.5, 522 tracked files and 75 test files in the oracle. All seven scenarios produced the expected decisions with no hook errors.
+Each hook starts a new Bun process. The table shows one local run of `bun run scripts/bench-hook.ts --bundle --n 40` on Apple Silicon with Bun 1.4.5, 545 tracked files and 76 test files in the oracle. All eight scenarios produced the expected decisions with no hook errors.
 
 | Hook | Median | p95 |
 |---|---:|---:|
-| Unbound Bash pass-through | 22.3 ms | 24.8 ms |
-| In-scope write | 23.2 ms | 25.8 ms |
-| Bound Bash `ls` | 24.0 ms | 25.3 ms |
-| Record a test run | 68.1 ms | 85.1 ms |
-| Block a write to a frozen test | 29.8 ms | 38.5 ms |
-| Check a push against frozen tests | 86.8 ms | 93.9 ms |
-| Record a test run with frozen tests | 87.3 ms | 139.4 ms |
+| Unbound Bash pass-through | 21.3 ms | 23.4 ms |
+| In-scope write | 22.7 ms | 26.6 ms |
+| Bound Bash `ls` | 23.3 ms | 28.6 ms |
+| Start a test run | 66.4 ms | 70.6 ms |
+| Record a test run | 66.0 ms | 69.0 ms |
+| Block a write to a frozen test | 27.4 ms | 29.8 ms |
+| Check a push against frozen tests | 84.2 ms | 88.1 ms |
+| Record a test run with frozen tests | 82.6 ms | 86.1 ms |
 
-The last scenario exceeded the 100 ms p95 target. Recording test results fingerprints the working tree. Once the oracle is frozen, test runs and pushes that evaluate the gate also re-hash the files in the oracle. These timings vary with repository size and machine load.
+Every scenario met the 100 ms p95 target in this run. Starting and recording a test run each fingerprint the working tree. Once the oracle is frozen, test runs and pushes that evaluate the gate also re-hash the files in the oracle. These timings vary with repository size and machine load.
 
 ## What AOS does not defend
 
@@ -114,7 +117,7 @@ AOS stops lazy or accidental bypass by an agent that is trying to follow the pro
 - **The shell guards are best-effort text analysis.** They split a command line the way a shell would and follow `bash -c`, `eval`, scripts a shell reads from a heredoc, herestring, or pipe, wrappers, substitutions, and aliases defined on the same line with `git -c alias.NAME=...`, match command words in any letter case, and judge a command word or subcommand that comes from a variable by the words around it, but they never expand variables or run anything. Commands run through `xargs`, `watch`, or `find -exec`, aliases saved earlier with `git config`, `--config-env` aliases, interpreter one-liners that push, and script files are not seen.
 - **Redaction is best-effort by format.** A test run's output is kept as a digest plus a redacted 4,096-byte tail. Redaction recognizes common key, token, and personal-data formats; a secret in any other format is kept as printed.
 - **The human-only checks stop lazy bypass, not a determined one.** `aos approve` and `aos run cancel` refuse in an agent session and without a terminal, but a process can clear the variables they check and allocate a pseudo-terminal. The run log records who decided and why.
-- **Test evidence is fingerprinted when the test command finishes.** An edit that a parallel agent makes while the tests run can ride on that run's pass.
+- **Changes made outside the file tools while the tests run can ride on that run's pass.** AOS sets aside a run that a file-tool edit overlapped, but it cannot tell what a shell command, or you in your own editor, changed from the tests' own output.
 - **Review evidence is claimed by the agent.** AOS records the review Claude reports; it does not verify that the review happened.
 - **The crypto gate sees only what a static scan of the repository can.** It cannot see deployed certificates or runtime settings, and a finding marked `accepted-risk` in `pqc/triage.json` does not fail it. Claude is told never to edit that file to pass the gate; nothing enforces it.
 
