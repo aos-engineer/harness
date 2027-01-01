@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitRoot, treeFingerprint } from "../../src/tree/fingerprint.ts";
@@ -23,6 +23,27 @@ test("equals the committed tree when the working tree is clean", () => {
 test("changes when a tracked file changes", () => {
   const a = fp(repo);
   writeFile(repo, "README.md", "changed");
+  expect(fp(repo)).not.toBe(a);
+});
+
+// Git trusts its cached stat only for files older than the index, so an edit in the second the index was written is
+// seen only if the copied index keeps that time. Fixed times make that second repeatable, and ctime is ignored
+// because nothing can set it and a slow run would let it give the edit away. The late fraction catches a time that
+// is rounded up.
+test.each([
+  ["at the start of", 0, false],
+  ["at the very end of", 0.9996, false],
+  ["with run files to drop, in", 0, true],
+])("changes when a file is edited to the same length %s the second the index was written", (_when, fraction, runFiles) => {
+  const second = 1_700_000_000;
+  const writeAt = (content: string) => utimesSync(writeFile(repo, "a.ts", content), second, second);
+  git(repo, "config", "core.trustctime", "false");
+  if (runFiles) writeFile(repo, ".aos/run.json", "{}\n");
+  writeAt("return 1;\n");
+  git(repo, "add", "-A");
+  utimesSync(join(repo, ".git/index"), second + fraction, second + fraction);
+  const a = fp(repo);
+  writeAt("return 2;\n");
   expect(fp(repo)).not.toBe(a);
 });
 

@@ -1,7 +1,7 @@
 // Evidence is fresh only if it was recorded at the current tree, so the kernel needs a cheap, stable name
 // for "the working tree right now": tracked and untracked files, minus ignored files and minus `.aos/`,
 // whose run log changes on every event.
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TreeState } from "../types.ts";
@@ -38,7 +38,14 @@ export function treeFingerprint(root: string, opts: { git: boolean; changes: num
   const tmp = join(dir, "index");
   try {
     try {
+      // Git rereads a file whose cached stat matches only if the file is not older than the index, so a copy
+      // stamped "now" would hide a same-length edit made in the second the index was written. Read the time
+      // before copying and round it down: too early only costs a reread, too late hides the edit. Node's
+      // `mtime` date can round up into the next second, so it is not used. In a fresh clone the reread covers
+      // most files, until a git command such as `git status` rewrites the index.
+      const written = Math.floor(statSync(index).mtimeMs / 1000);
       copyFileSync(index, tmp);
+      utimesSync(tmp, written, written);
     } catch (e) {
       // A repository with no commits has no index yet; git creates the temporary one from scratch.
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
