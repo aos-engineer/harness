@@ -5,6 +5,7 @@
 ### Fixed
 
 - A test run that a file edit overlapped no longer counts. Evidence was fingerprinted only when the command ended, so a run that started on the old code could pass the gate for the new code. Code mode scripts, which can edit while tests run, made that easy to do by accident. The run now shows as stale, and the agent is told when it ends.
+- An edit made in the same second git last wrote its index, to text of the same length, now makes earlier evidence stale. The tree fingerprint copied the index without its time, which turned off git's own check for such edits, so an old test run could still pass the gate. Until a git command such as `git status` rewrites the index, fingerprints in a fresh clone take longer, because git rereads most files.
 
 ### Added
 
